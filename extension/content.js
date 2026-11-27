@@ -952,6 +952,19 @@ function showPageActionToast(message, type = 'info') {
 }
 
 let isBulkTakeBusy = false;
+let enableTakeInProgressBtnSetting = true;
+
+chrome.storage.local.get({ enableTakeInProgressBtn: true }, (items) => {
+  enableTakeInProgressBtnSetting = items.enableTakeInProgressBtn !== false;
+  injectTakeReporterIssuesButtons();
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === 'local' && changes.enableTakeInProgressBtn) {
+    enableTakeInProgressBtnSetting = changes.enableTakeInProgressBtn.newValue !== false;
+    injectTakeReporterIssuesButtons();
+  }
+});
 
 function isSlaNotBreached(slaField) {
   if (!slaField) return false;
@@ -1343,7 +1356,10 @@ function injectTakeReporterIssuesButtons() {
 
   const parent = transitionsMore.parentNode;
 
-  if (!document.getElementById('jira-ai-take-dropdown-wrap')) {
+  if (!enableTakeInProgressBtnSetting) {
+    const existingTakeWrap = document.getElementById('jira-ai-take-dropdown-wrap');
+    if (existingTakeWrap) existingTakeWrap.remove();
+  } else if (!document.getElementById('jira-ai-take-dropdown-wrap')) {
     const wrap = document.createElement('span');
     wrap.id = 'jira-ai-take-dropdown-wrap';
     wrap.className = 'jira-ai-take-dropdown-wrap';

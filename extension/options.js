@@ -16,6 +16,7 @@ document.getElementById('save').onclick = () => {
     userPrompt: document.getElementById('prompt').value,
     sheetsUrl: document.getElementById('sheetsUrl').value,
     enableQueueTooltip: document.getElementById('enableTooltip').checked,
+    enableTakeInProgressBtn: document.getElementById('enableTakeInProgressBtn').checked,
     enableIPHighlighting: document.getElementById('enableIPHighlighting').checked,
     enablePhoneHighlighting: document.getElementById('enablePhoneHighlighting').checked,
     enableBarcodeHighlighting: document.getElementById('enableBarcodeHighlighting').checked,
@@ -54,6 +55,7 @@ function loadOptions() {
     userPrompt: '',
     sheetsUrl: '',
     enableQueueTooltip: true,
+    enableTakeInProgressBtn: true,
     enableIPHighlighting: true,
     enablePhoneHighlighting: true,
     enableBarcodeHighlighting: true,
@@ -80,6 +82,7 @@ function loadOptions() {
     document.getElementById('prompt').value = items.userPrompt || window.DEFAULT_PROMPT || '';
     document.getElementById('sheetsUrl').value = items.sheetsUrl;
     document.getElementById('enableTooltip').checked = items.enableQueueTooltip;
+    document.getElementById('enableTakeInProgressBtn').checked = items.enableTakeInProgressBtn;
     document.getElementById('enableIPHighlighting').checked = items.enableIPHighlighting;
     document.getElementById('enablePhoneHighlighting').checked = items.enablePhoneHighlighting;
     document.getElementById('enableBarcodeHighlighting').checked = items.enableBarcodeHighlighting;
