@@ -713,7 +713,27 @@
   color: #ff7452;
 }
 
-/* Кнопки взяття заявок заявника за період на сторінці заявки */
+/* Кнопка нагадування та кнопки взяття заявок заявника за період на сторінці заявки */
+.jira-ai-reminder-btn {
+  background-color: #fffae6 !important;
+  color: #172b4d !important;
+  border-color: #ffe380 !important;
+}
+
+.jira-ai-reminder-btn:hover {
+  background-color: #fff0b3 !important;
+}
+
+.jira-ai-reminder-btn.is-active {
+  background-color: #ffebe6 !important;
+  border-color: #ffbdad !important;
+  color: #bf2600 !important;
+}
+
+.jira-ai-reminder-btn.is-active:hover {
+  background-color: #ffbdad !important;
+}
+
 .jira-ai-take-range-btn {
   margin-left: 8px !important;
   background-color: #deebff !important;
@@ -725,6 +745,46 @@
 .jira-ai-take-range-btn:hover {
   background-color: #b3d4ff !important;
   color: #003884 !important;
+}
+
+html[data-color-mode="dark"] .jira-ai-reminder-btn,
+body.theme-dark .jira-ai-reminder-btn {
+  background-color: #3a2f16 !important;
+  color: #f5cd47 !important;
+  border-color: #7f5f01 !important;
+}
+
+html[data-color-mode="dark"] .jira-ai-reminder-btn:hover,
+body.theme-dark .jira-ai-reminder-btn:hover {
+  background-color: #533f04 !important;
+  color: #ffe380 !important;
+}
+
+html[data-color-mode="dark"] .jira-ai-reminder-btn.is-active,
+body.theme-dark .jira-ai-reminder-btn.is-active {
+  background-color: #42221f !important;
+  border-color: #ae2e24 !important;
+  color: #ff9c8f !important;
+}
+
+html[data-color-mode="dark"] .jira-ai-reminder-btn.is-active:hover,
+body.theme-dark .jira-ai-reminder-btn.is-active:hover {
+  background-color: #5d1f1a !important;
+  color: #ffd5cf !important;
+}
+
+html[data-color-mode="dark"] .jira-ai-take-range-btn,
+body.theme-dark .jira-ai-take-range-btn {
+  background-color: #1c2b41 !important;
+  border-color: #0c66e4 !important;
+  color: #85b8ff !important;
+}
+
+html[data-color-mode="dark"] .jira-ai-take-range-btn:hover,
+body.theme-dark .jira-ai-take-range-btn:hover {
+  background-color: #09326c !important;
+  border-color: #579dff !important;
+  color: #cce0ff !important;
 }
 
 .jira-ai-action-toast {
@@ -757,6 +817,28 @@
   border-left-color: #de350b;
   background: #ffebe6;
   color: #bf2600;
+}
+
+html[data-color-mode="dark"] .jira-ai-action-toast,
+body.theme-dark .jira-ai-action-toast {
+  background: #22272b;
+  color: #dee4ea;
+  border-left-color: #579dff;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+}
+
+html[data-color-mode="dark"] .jira-ai-action-toast-success,
+body.theme-dark .jira-ai-action-toast-success {
+  background: #1c3329;
+  color: #7ee2b8;
+  border-left-color: #4bce97;
+}
+
+html[data-color-mode="dark"] .jira-ai-action-toast-error,
+body.theme-dark .jira-ai-action-toast-error {
+  background: #42221f;
+  color: #fd9891;
+  border-left-color: #f87168;
 }
 
 .jira-ai-action-toast-close {

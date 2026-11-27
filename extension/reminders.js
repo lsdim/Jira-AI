@@ -76,7 +76,7 @@
         if (parent) {
           btn = document.createElement('a');
           btn.id = 'jira-ai-reminder-btn';
-          btn.className = 'aui-button';
+          btn.className = 'aui-button jira-ai-reminder-btn';
           btn.href = '#';
           btn.style.marginLeft = '8px';
           
@@ -85,21 +85,22 @@
             openReminderModal(currentKey);
           };
 
-          parent.appendChild(btn);
+          const firstRangeBtn = document.getElementById('jira-ai-take-today-btn') || document.getElementById('jira-ai-take-7days-btn');
+          if (firstRangeBtn && firstRangeBtn.parentNode === parent) {
+            parent.insertBefore(btn, firstRangeBtn);
+          } else {
+            parent.appendChild(btn);
+          }
         }
       }
 
       if (btn) {
-        const hasActive = currentKey && cachedSettings.reminders && cachedSettings.reminders[currentKey];
+        const hasActive = Boolean(currentKey && cachedSettings.reminders && cachedSettings.reminders[currentKey]);
+        btn.classList.add('jira-ai-reminder-btn');
+        btn.classList.toggle('is-active', hasActive);
         if (hasActive) {
-          btn.style.backgroundColor = '#ffebe6';
-          btn.style.borderColor = '#ffbdad';
-          btn.style.color = '#bf2600';
           btn.innerHTML = '<span class="aui-icon aui-icon-small aui-iconfont-time" style="margin-right: 4px;"></span>Нагадування активне';
         } else {
-          btn.style.backgroundColor = '#fffae6';
-          btn.style.color = '#172b4d';
-          btn.style.borderColor = '#ffe380';
           btn.innerHTML = '<span class="aui-icon aui-icon-small aui-iconfont-time" style="margin-right: 4px;"></span>Нагадування';
         }
       }
