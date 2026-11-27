@@ -160,9 +160,12 @@ let tooltipCache = new Map();
 let tooltipTimeout = null;
 let tooltipHideTimeout = null; // Таймер для приховування
 let currentTooltip = null;
+let isTooltipBusy = false; // Блокує закриття тултіпа під час взяття заявок в роботу
+let cachedCurrentUser = null;
 
 function initQueueEnhancements() {
   document.addEventListener('mouseover', (e) => {
+    if (isTooltipBusy) return;
     const link = e.target.closest(JIRA_CONFIG.selectors.ticketKeyLink);
     if (!link) return;
 
@@ -213,7 +216,7 @@ async function showIssueTooltip(key, x, y) {
       data = tooltipCache.get(key);
     } else {
       // 1. Отримуємо деталі заявки
-      const issueResp = await fetch(`/rest/api/2/issue/${key}?fields=description,reporter,summary`);
+      const issueResp = await fetch(`/rest/api/2/issue/${key}?fields=description,reporter,summary,status`);
       const issue = await issueResp.json();
       
       let description = issue.fields.description || 'Опис відсутній';
@@ -231,7 +234,7 @@ async function showIssueTooltip(key, x, y) {
         otherIssues = searchResult.issues || [];
       }
 
-      data = { summary: issue.fields.summary, description, otherIssues, reporterName: reporter?.displayName || 'Анонім' };
+      data = { summary: issue.fields.summary, description, status: issue.fields.status, otherIssues, reporterName: reporter?.displayName || 'Анонім' };
       tooltipCache.set(key, data);
     }
 
@@ -241,37 +244,371 @@ async function showIssueTooltip(key, x, y) {
   }
 }
 
-function renderTooltipContent(data, key) {
+function escapeTooltipHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function isQueueStatus(status) {
+  if (!status) return false;
+  const name = (typeof status === 'string' ? status : status.name || '').toLowerCase();
+  const categoryKey = typeof status === 'object' ? status.statusCategory?.key : '';
+
+  if (
+    name.includes('роботі') ||
+    name.includes('progress') ||
+    name.includes('вирішен') ||
+    name.includes('закрит') ||
+    name.includes('опрацьован') ||
+    name.includes('скасован') ||
+    name.includes('done') ||
+    name.includes('closed') ||
+    name.includes('resolved') ||
+    name.includes('cancel')
+  ) {
+    return false;
+  }
+
+  if (
+    name.includes('черз') ||
+    name.includes('черга') ||
+    name.includes('queue') ||
+    name.includes('відкрит') ||
+    name.includes('open') ||
+    name.includes('нова') ||
+    name.includes('new') ||
+    name.includes('to do') ||
+    name.includes('очіку') ||
+    categoryKey === 'new'
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+async function getCurrentJiraUser() {
+  if (cachedCurrentUser) return cachedCurrentUser;
+  const resp = await fetch('/rest/api/2/myself');
+  if (!resp.ok) {
+    throw new Error(`Не вдалося отримати поточного користувача (${resp.status})`);
+  }
+  cachedCurrentUser = await resp.json();
+  return cachedCurrentUser;
+}
+
+function findInProgressTransition(transitions) {
+  if (!Array.isArray(transitions) || transitions.length === 0) return null;
+
+  const exactKeywords = [
+    'взяти в роботу',
+    'взяти у роботу',
+    'в роботу',
+    'у роботу',
+    'в роботі',
+    'у роботі',
+    'start progress',
+    'in progress',
+    'take in progress',
+    'work in progress'
+  ];
+
+  for (const kw of exactKeywords) {
+    const match = transitions.find(t => {
+      const tName = (t.name || '').toLowerCase();
+      const toName = (t.to?.name || '').toLowerCase();
+      return tName.includes(kw) || toName.includes(kw);
+    });
+    if (match) return match;
+  }
+
+  // Fallback: перехід у категорію "indeterminate" (В роботі), якщо це не очікування/пауза
+  return transitions.find(t => {
+    const tName = (t.name || '').toLowerCase();
+    const toName = (t.to?.name || '').toLowerCase();
+    const isIndeterminate = t.to?.statusCategory?.key === 'indeterminate';
+    const isHold = tName.includes('очіку') || tName.includes('пауз') || tName.includes('відкла') ||
+      toName.includes('очіку') || toName.includes('hold') || toName.includes('wait') || toName.includes('pause');
+    return isIndeterminate && !isHold;
+  }) || null;
+}
+
+async function assignIssueToUser(issueKey, currentUser) {
+  const payload = currentUser.name
+    ? { name: currentUser.name }
+    : (currentUser.accountId ? { accountId: currentUser.accountId } : null);
+  if (!payload) return;
+
+  const assignResp = await fetch(`/rest/api/2/issue/${issueKey}/assignee`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Atlassian-Token': 'no-check'
+    },
+    body: JSON.stringify(payload)
+  });
+
+  if (!assignResp.ok) {
+    let errText = '';
+    try {
+      const errJson = await assignResp.json();
+      errText = (errJson.errorMessages || []).join('; ') || Object.values(errJson.errors || {}).join('; ');
+    } catch (_) {}
+    throw new Error(errText || `Не вдалося призначити виконавця (${assignResp.status})`);
+  }
+}
+
+async function takeIssueInProgress(issueKey) {
+  const currentUser = await getCurrentJiraUser();
+
+  const fetchTransitions = async () => {
+    const resp = await fetch(`/rest/api/2/issue/${issueKey}/transitions`);
+    if (!resp.ok) throw new Error(`Помилка отримання переходів (${resp.status})`);
+    const json = await resp.json();
+    return json.transitions || [];
+  };
+
+  let transitions = await fetchTransitions();
+  let targetTransition = findInProgressTransition(transitions);
+
+  // Деякі workflow вимагають, щоб заявка спершу була призначена на виконавця
+  if (!targetTransition) {
+    await assignIssueToUser(issueKey, currentUser);
+    transitions = await fetchTransitions();
+    targetTransition = findInProgressTransition(transitions);
+  }
+
+  if (!targetTransition) {
+    throw new Error('Перехід "В роботу" недоступний');
+  }
+
+  const transResp = await fetch(`/rest/api/2/issue/${issueKey}/transitions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Atlassian-Token': 'no-check'
+    },
+    body: JSON.stringify({ transition: { id: targetTransition.id } })
+  });
+
+  if (!transResp.ok) {
+    let errText = '';
+    try {
+      const errJson = await transResp.json();
+      errText = (errJson.errorMessages || []).join('; ') || Object.values(errJson.errors || {}).join('; ');
+    } catch (_) {}
+    throw new Error(errText || `Помилка зміни статусу (${transResp.status})`);
+  }
+
+  // Перевіряємо, чи призначився виконавець після переходу; якщо ні — призначаємо на себе
+  let updatedStatus = targetTransition.to || { name: 'В роботі', statusCategory: { key: 'indeterminate' } };
+  try {
+    const checkResp = await fetch(`/rest/api/2/issue/${issueKey}?fields=assignee,status`);
+    if (checkResp.ok) {
+      const checkJson = await checkResp.json();
+      if (checkJson.fields?.status) {
+        updatedStatus = checkJson.fields.status;
+      }
+      const currentAssigneeName = checkJson.fields?.assignee?.name;
+      const currentAssigneeAcc = checkJson.fields?.assignee?.accountId;
+      const isMe = (currentUser.name && currentAssigneeName === currentUser.name) ||
+                   (currentUser.accountId && currentAssigneeAcc === currentUser.accountId);
+      if (!isMe) {
+        await assignIssueToUser(issueKey, currentUser);
+      }
+    }
+  } catch (e) {
+    console.warn(`[Jira AI Helper] Попередження при перевірці виконавця для ${issueKey}:`, e);
+  }
+
+  return updatedStatus;
+}
+
+function renderTooltipContent(data, key, actionMessage = null) {
   if (!currentTooltip) return;
+
+  const isCurrentInQueue = isQueueStatus(data.status);
+  const currentStatusName = data.status?.name || '';
+  const currentStatusClass = currentStatusName ? getStatusColorClass(currentStatusName) : '';
+
+  const queueIssuesCount = (isCurrentInQueue ? 1 : 0) +
+    data.otherIssues.filter(issue => isQueueStatus(issue.fields.status)).length;
 
   const otherTicketsHtml = data.otherIssues.length > 0 
     ? data.otherIssues.map(issue => {
         const status = issue.fields.status.name;
         const colorClass = getStatusColorClass(status);
         const date = new Date(issue.fields.created).toLocaleDateString('uk-UA');
+        const canTake = isQueueStatus(issue.fields.status);
+        const checkboxHtml = canTake
+          ? `<input type="checkbox" class="ai-tooltip-ticket-checkbox" data-issue-key="${issue.key}" title="Вибрати для взяття в роботу">`
+          : `<span class="ai-tooltip-checkbox-placeholder"></span>`;
         return `
           <div class="ai-tooltip-ticket-item">
-            <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-right:10px;" title="${issue.fields.summary}">
-              <a href="/browse/${issue.key}" target="_blank"><strong>${issue.key}</strong></a>: ${issue.fields.summary}
-            </span>
-            <span class="ai-tooltip-status ${colorClass}">${status}</span>
-            <span style="font-size:9px; color:#6b778c; margin-left:10px;">${date}</span>
+            <label class="ai-tooltip-ticket-main">
+              ${checkboxHtml}
+              <span class="ai-tooltip-ticket-text" title="${escapeTooltipHtml(issue.fields.summary)}">
+                <a href="/browse/${issue.key}" target="_blank"><strong>${issue.key}</strong></a>: ${escapeTooltipHtml(issue.fields.summary)}
+              </span>
+            </label>
+            <span class="ai-tooltip-status ${colorClass}">${escapeTooltipHtml(status)}</span>
+            <span class="ai-tooltip-ticket-date">${date}</span>
           </div>`;
       }).join('')
     : '<div style="font-size:11px; color:#888;">Інших заявок не знайдено</div>';
 
+  const currentCheckboxHtml = isCurrentInQueue
+    ? `<input type="checkbox" class="ai-tooltip-ticket-checkbox" data-issue-key="${key}" title="Вибрати поточну заявку для взяття в роботу">`
+    : '';
+  const currentStatusBadgeHtml = currentStatusName
+    ? `<span class="ai-tooltip-status ${currentStatusClass}" style="margin-left:auto; flex-shrink:0;">${escapeTooltipHtml(currentStatusName)}</span>`
+    : '';
+
+  const footerHtml = queueIssuesCount > 0 ? `
+    <div class="ai-tooltip-footer">
+      <div class="ai-tooltip-footer-controls">
+        ${queueIssuesCount > 1 ? `
+          <label class="ai-tooltip-select-all">
+            <input type="checkbox" id="ai-tooltip-select-all-cb">
+            <span>Всі в черзі (${queueIssuesCount})</span>
+          </label>
+        ` : '<span></span>'}
+        <button type="button" id="ai-tooltip-take-btn" class="ai-tooltip-take-btn" disabled>
+          Взяти в роботу (0)
+        </button>
+      </div>
+      <div id="ai-tooltip-action-status" class="ai-tooltip-action-status" style="${actionMessage ? '' : 'display:none;'}">
+        ${actionMessage ? escapeTooltipHtml(actionMessage.text) : ''}
+      </div>
+    </div>
+  ` : (actionMessage ? `
+    <div class="ai-tooltip-footer">
+      <div id="ai-tooltip-action-status" class="ai-tooltip-action-status ${actionMessage.isError ? 'is-error' : 'is-success'}">
+        ${escapeTooltipHtml(actionMessage.text)}
+      </div>
+    </div>
+  ` : '');
+
   currentTooltip.innerHTML = `
-    <div class="ai-tooltip-header">${key}: ${data.summary}</div>
+    <div class="ai-tooltip-header">
+      <label class="ai-tooltip-header-main">
+        ${currentCheckboxHtml}
+        <span class="ai-tooltip-header-title">${key}: ${escapeTooltipHtml(data.summary)}</span>
+      </label>
+      ${currentStatusBadgeHtml}
+    </div>
     <div class="ai-tooltip-body">
       <span class="ai-tooltip-label">Опис проблеми:</span>
-      <div class="ai-tooltip-description">${data.description}</div>
+      <div class="ai-tooltip-description">${escapeTooltipHtml(data.description)}</div>
       
-      <span class="ai-tooltip-label">Інші заявки від ${data.reporterName}:</span>
+      <span class="ai-tooltip-label">Інші заявки від ${escapeTooltipHtml(data.reporterName)}:</span>
       <div class="ai-tooltip-other-tickets">
         ${otherTicketsHtml}
       </div>
     </div>
+    ${footerHtml}
   `;
+
+  if (actionMessage) {
+    const statusEl = currentTooltip.querySelector('#ai-tooltip-action-status');
+    if (statusEl) {
+      statusEl.classList.toggle('is-error', Boolean(actionMessage.isError));
+      statusEl.classList.toggle('is-success', !actionMessage.isError);
+    }
+  }
+
+  // Навішуємо обробники для вибору та взяття в роботу
+  const checkboxes = Array.from(currentTooltip.querySelectorAll('.ai-tooltip-ticket-checkbox'));
+  const selectAllCb = currentTooltip.querySelector('#ai-tooltip-select-all-cb');
+  const takeBtn = currentTooltip.querySelector('#ai-tooltip-take-btn');
+  const statusEl = currentTooltip.querySelector('#ai-tooltip-action-status');
+
+  const updateSelectionState = () => {
+    const selectedCount = checkboxes.filter(cb => cb.checked).length;
+    if (takeBtn) {
+      takeBtn.disabled = selectedCount === 0 || isTooltipBusy;
+      takeBtn.textContent = `Взяти в роботу (${selectedCount})`;
+    }
+    if (selectAllCb) {
+      selectAllCb.checked = checkboxes.length > 0 && selectedCount === checkboxes.length;
+      selectAllCb.indeterminate = selectedCount > 0 && selectedCount < checkboxes.length;
+    }
+  };
+
+  checkboxes.forEach(cb => {
+    cb.addEventListener('change', updateSelectionState);
+  });
+
+  if (selectAllCb) {
+    selectAllCb.addEventListener('change', () => {
+      checkboxes.forEach(cb => { cb.checked = selectAllCb.checked; });
+      updateSelectionState();
+    });
+  }
+
+  if (takeBtn) {
+    takeBtn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const selectedKeys = checkboxes.filter(cb => cb.checked).map(cb => cb.dataset.issueKey);
+      if (selectedKeys.length === 0 || isTooltipBusy) return;
+
+      isTooltipBusy = true;
+      clearTimeout(tooltipHideTimeout);
+      checkboxes.forEach(cb => { cb.disabled = true; });
+      if (selectAllCb) selectAllCb.disabled = true;
+      takeBtn.disabled = true;
+      takeBtn.textContent = '⏳ Беремо в роботу...';
+      if (statusEl) {
+        statusEl.style.display = 'block';
+        statusEl.className = 'ai-tooltip-action-status';
+        statusEl.textContent = `Обробка 0/${selectedKeys.length}...`;
+      }
+
+      let successCount = 0;
+      const errors = [];
+
+      for (let i = 0; i < selectedKeys.length; i++) {
+        const targetKey = selectedKeys[i];
+        if (statusEl) {
+          statusEl.textContent = `Взяття в роботу ${targetKey} (${i + 1}/${selectedKeys.length})...`;
+        }
+        try {
+          const newStatus = await takeIssueInProgress(targetKey);
+          successCount++;
+
+          // Оновлюємо статус у локальних даних тултіпа
+          if (targetKey === key) {
+            data.status = newStatus;
+          }
+          const foundOther = data.otherIssues.find(it => it.key === targetKey);
+          if (foundOther) {
+            foundOther.fields.status = newStatus;
+          }
+          tooltipCache.delete(targetKey);
+        } catch (err) {
+          errors.push(`${targetKey}: ${err.message || 'помилка'}`);
+        }
+      }
+
+      tooltipCache.delete(key);
+      isTooltipBusy = false;
+
+      let msg;
+      if (errors.length === 0) {
+        msg = { text: `✅ Взято в роботу: ${successCount}`, isError: false };
+      } else if (successCount > 0) {
+        msg = { text: `⚠️ Взято: ${successCount}. Помилки: ${errors.join('; ')}`, isError: true };
+      } else {
+        msg = { text: `❌ ${errors.join('; ')}`, isError: true };
+      }
+
+      renderTooltipContent(data, key, msg);
+    });
+  }
   
   // Коригуємо позицію, щоб не виходило за межі екрану
   const rect = currentTooltip.getBoundingClientRect();
@@ -291,6 +628,7 @@ function getStatusColorClass(status) {
 }
 
 function hideTooltip() {
+  if (isTooltipBusy) return;
   if (currentTooltip) {
     currentTooltip.remove();
     currentTooltip = null;
@@ -645,6 +983,7 @@ htmlObserver.observe(document.documentElement, { attributes: true });
 
 // Оновлюємо showIssueTooltip, щоб застосовувати тему відразу
 async function showIssueTooltip(key, x, y) {
+  if (isTooltipBusy) return;
   if (currentTooltip) currentTooltip.remove();
 
   currentTooltip = document.createElement('div');
@@ -674,7 +1013,7 @@ async function showIssueTooltip(key, x, y) {
     if (tooltipCache.has(key)) {
       data = tooltipCache.get(key);
     } else {
-      const issueResp = await fetch(`/rest/api/2/issue/${key}?fields=description,reporter,summary`);
+      const issueResp = await fetch(`/rest/api/2/issue/${key}?fields=description,reporter,summary,status`);
       const issue = await issueResp.json();
       
       let description = issue.fields.description || 'Опис відсутній';
@@ -690,7 +1029,7 @@ async function showIssueTooltip(key, x, y) {
         otherIssues = searchResult.issues || [];
       }
 
-      data = { summary: issue.fields.summary, description, otherIssues, reporterName: reporter?.displayName || 'Анонім' };
+      data = { summary: issue.fields.summary, description, status: issue.fields.status, otherIssues, reporterName: reporter?.displayName || 'Анонім' };
       tooltipCache.set(key, data);
     }
 

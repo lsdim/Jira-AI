@@ -307,6 +307,26 @@
   font-weight: bold;
   font-size: 13px;
   color: #172b4d;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.ai-tooltip-header-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+
+.ai-tooltip-header-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ai-tooltip-body {
@@ -315,6 +335,7 @@
   font-size: 12px;
   line-height: 1.5;
   color: #172b4d;
+  flex: 1;
 }
 
 .ai-tooltip-description {
@@ -344,8 +365,116 @@
 .ai-tooltip-ticket-item {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 6px;
   padding: 4px 0;
   border-bottom: 1px solid #ebecf0;
+}
+
+.ai-tooltip-ticket-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-weight: normal;
+  cursor: pointer;
+}
+
+.ai-tooltip-ticket-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-tooltip-ticket-date {
+  font-size: 9px;
+  color: #6b778c;
+  flex-shrink: 0;
+}
+
+.ai-tooltip-ticket-checkbox {
+  margin: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  accent-color: #0052cc;
+}
+
+.ai-tooltip-checkbox-placeholder {
+  width: 13px;
+  flex-shrink: 0;
+}
+
+.ai-tooltip-footer {
+  padding: 8px 15px;
+  background: #f4f5f7;
+  border-top: 1px solid #dfe1e6;
+  flex-shrink: 0;
+}
+
+.ai-tooltip-footer-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ai-tooltip-select-all {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #42526e;
+  cursor: pointer;
+  margin: 0;
+  user-select: none;
+}
+
+.ai-tooltip-select-all input {
+  margin: 0;
+  cursor: pointer;
+  accent-color: #0052cc;
+}
+
+.ai-tooltip-take-btn {
+  background: #0052cc;
+  color: #ffffff;
+  border: none;
+  border-radius: 4px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.ai-tooltip-take-btn:hover:not(:disabled) {
+  background: #0065ff;
+}
+
+.ai-tooltip-take-btn:disabled {
+  background: #dfe1e6;
+  color: #7a869a;
+  cursor: not-allowed;
+}
+
+.ai-tooltip-action-status {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: #42526e;
+}
+
+.ai-tooltip-action-status.is-success {
+  color: #006644;
+  font-weight: 600;
+}
+
+.ai-tooltip-action-status.is-error {
+  color: #de350b;
+  font-weight: 600;
 }
 
 .ai-tooltip-status {
@@ -553,6 +682,36 @@
 .jira-ai-tooltip.jira-ai-tooltip-dark .status-blue { background: #0747a6; color: #deebff; } /* Темніший фон, світлий текст */
 .jira-ai-tooltip.jira-ai-tooltip-dark .status-green { background: #36b37e; color: #deebff; }
 .jira-ai-tooltip.jira-ai-tooltip-dark .status-yellow { background: #ffab00; color: #172b4d; } /* Жовтий залишити контрастним */
+
+.jira-ai-tooltip.jira-ai-tooltip-dark .ai-tooltip-ticket-date {
+  color: #9fadbc;
+}
+
+.jira-ai-tooltip.jira-ai-tooltip-dark .ai-tooltip-footer {
+  background: #23272b;
+  border-top-color: #313131;
+}
+
+.jira-ai-tooltip.jira-ai-tooltip-dark .ai-tooltip-select-all {
+  color: #b6c2cf;
+}
+
+.jira-ai-tooltip.jira-ai-tooltip-dark .ai-tooltip-take-btn:disabled {
+  background: #2c333a;
+  color: #6b778c;
+}
+
+.jira-ai-tooltip.jira-ai-tooltip-dark .ai-tooltip-action-status {
+  color: #b6c2cf;
+}
+
+.jira-ai-tooltip.jira-ai-tooltip-dark .ai-tooltip-action-status.is-success {
+  color: #57d9a3;
+}
+
+.jira-ai-tooltip.jira-ai-tooltip-dark .ai-tooltip-action-status.is-error {
+  color: #ff7452;
+}
 
 /* Стилі для панелі приховування вкладень */
 .ai-attachment-hider {
