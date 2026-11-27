@@ -953,6 +953,72 @@ function showPageActionToast(message, type = 'info') {
 
 let isBulkTakeBusy = false;
 
+function isSlaNotBreached(slaField) {
+  if (!slaField) return false;
+  const ongoing = slaField.ongoingCycle || slaField.goalView;
+  if (ongoing) {
+    if (ongoing.breached === true || ongoing.failed === true) return false;
+    if (ongoing.remainingTime && typeof ongoing.remainingTime.millis === 'number') {
+      return ongoing.remainingTime.millis > 0;
+    }
+    if (ongoing.breachTime && typeof ongoing.breachTime.epochMillis === 'number') {
+      return ongoing.breachTime.epochMillis > Date.now();
+    }
+    return ongoing.breached === false;
+  }
+
+  if (Array.isArray(slaField.completedCycles) && slaField.completedCycles.length > 0) {
+    const lastCycle = slaField.completedCycles[slaField.completedCycles.length - 1];
+    return lastCycle?.breached === false;
+  }
+
+  return false;
+}
+
+async function findReporterQueueIssues(issueKey, range) {
+  const issueResp = await fetch(`/rest/api/2/issue/${issueKey}?fields=reporter`);
+  if (!issueResp.ok) throw new Error(`Помилка отримання даних заявки (${issueResp.status})`);
+  const issueData = await issueResp.json();
+  const reporter = issueData.fields?.reporter;
+  const reporterKey = reporter?.name || reporter?.key;
+  const reporterName = reporter?.displayName || reporterKey || 'заявника';
+
+  if (!reporterKey) {
+    throw new Error('Не вдалося визначити заявника.');
+  }
+
+  let jql;
+  let fields = 'summary,status,created';
+  let periodLabel;
+
+  if (range === 'sla') {
+    jql = `project = "SD" AND reporter = "${reporterKey}" AND resolution is EMPTY ORDER BY created DESC`;
+    fields = 'summary,status,created,customfield_10641';
+    periodLabel = 'з не простроченим SLA';
+  } else if (range === 'today') {
+    jql = `project = "SD" AND reporter = "${reporterKey}" AND created >= startOfDay() ORDER BY created DESC`;
+    periodLabel = 'за сьогодні';
+  } else {
+    jql = `project = "SD" AND reporter = "${reporterKey}" AND created >= -7d ORDER BY created DESC`;
+    periodLabel = 'за 7 днів';
+  }
+
+  const searchResp = await fetch(`/rest/api/2/search?jql=${encodeURIComponent(jql)}&maxResults=100&fields=${fields}`);
+  if (!searchResp.ok) throw new Error(`Помилка пошуку заявок (${searchResp.status})`);
+
+  const searchData = await searchResp.json();
+  const allIssues = searchData.issues || [];
+  const queueIssues = allIssues.filter(it => {
+    if (!isQueueStatus(it.fields?.status)) return false;
+    if (range === 'sla') {
+      return isSlaNotBreached(it.fields?.customfield_10641);
+    }
+    return true;
+  });
+
+  return { reporterName, periodLabel, queueIssues };
+}
+
 async function handleTakeReporterIssues(range, triggerBtn) {
   if (isBulkTakeBusy) return;
   const issueKey = getCurrentOpenedIssueKey();
@@ -963,11 +1029,13 @@ async function handleTakeReporterIssues(range, triggerBtn) {
 
   const todayBtn = document.getElementById('jira-ai-take-today-btn');
   const weekBtn = document.getElementById('jira-ai-take-7days-btn');
+  const slaBtn = document.getElementById('jira-ai-take-sla-btn');
+  const assignBtn = document.getElementById('jira-ai-assign-bulk-btn');
   const originalText = triggerBtn.innerHTML;
 
   const setButtonsBusy = (busy) => {
     isBulkTakeBusy = busy;
-    [todayBtn, weekBtn].forEach(b => {
+    [todayBtn, weekBtn, slaBtn, assignBtn].forEach(b => {
       if (!b) return;
       b.style.pointerEvents = busy ? 'none' : '';
       b.style.opacity = busy ? '0.65' : '';
@@ -978,29 +1046,10 @@ async function handleTakeReporterIssues(range, triggerBtn) {
   triggerBtn.innerHTML = '⏳ Пошук...';
 
   try {
-    const issueResp = await fetch(`/rest/api/2/issue/${issueKey}?fields=reporter`);
-    if (!issueResp.ok) throw new Error(`Помилка отримання даних заявки (${issueResp.status})`);
-    const issueData = await issueResp.json();
-    const reporter = issueData.fields?.reporter;
-    const reporterKey = reporter?.name || reporter?.key;
-    const reporterName = reporter?.displayName || reporterKey || 'заявника';
+    const { reporterName, periodLabel, queueIssues } = await findReporterQueueIssues(issueKey, range);
 
-    if (!reporterKey) {
-      throw new Error('Не вдалося визначити заявника.');
-    }
-
-    const dateFilter = range === 'today' ? 'created >= startOfDay()' : 'created >= -7d';
-    const jql = `reporter = "${reporterKey}" AND ${dateFilter} ORDER BY created DESC`;
-    const searchResp = await fetch(`/rest/api/2/search?jql=${encodeURIComponent(jql)}&maxResults=50&fields=summary,status,created`);
-    if (!searchResp.ok) throw new Error(`Помилка пошуку заявок (${searchResp.status})`);
-
-    const searchData = await searchResp.json();
-    const allIssues = searchData.issues || [];
-    const queueIssues = allIssues.filter(it => isQueueStatus(it.fields?.status));
-
-    const periodLabel = range === 'today' ? 'за сьогодні' : 'за 7 днів';
     if (queueIssues.length === 0) {
-      showPageActionToast(`Немає заявок від ${reporterName} у черзі ${periodLabel}.`, 'info');
+      showPageActionToast(`Немає заявок від ${reporterName} у черзі SD (${periodLabel}).`, 'info');
       return;
     }
 
@@ -1036,6 +1085,259 @@ async function handleTakeReporterIssues(range, triggerBtn) {
   }
 }
 
+async function fetchAssignableUsers(issueKey) {
+  const resp = await fetch(`/rest/scriptrunner/latest/custom/getAssignableUsers?issueKey=${encodeURIComponent(issueKey)}`);
+  if (!resp.ok) {
+    throw new Error(`Не вдалося завантажити список співробітників (${resp.status})`);
+  }
+  const data = await resp.json();
+  const rawList = Array.isArray(data)
+    ? data
+    : (data?.users || data?.items || data?.results || data?.data || []);
+
+  if (!Array.isArray(rawList)) return [];
+
+  return rawList
+    .map(u => {
+      if (typeof u === 'string') {
+        return { name: u, displayName: u, active: true };
+      }
+      const name = u.name || u.username || u.value || u.userKey || u.key || '';
+      const accountId = u.accountId || '';
+      const displayName = u.displayName || u.label || u.text || u.fullName || u.title || name;
+      return {
+        name,
+        accountId,
+        displayName,
+        emailAddress: u.emailAddress || '',
+        active: u.active !== false
+      };
+    })
+    .filter(u => u.active && (u.name || u.accountId));
+}
+
+async function openAssignReporterIssuesModal() {
+  const issueKey = getCurrentOpenedIssueKey();
+  if (!issueKey) {
+    showPageActionToast('Не вдалося визначити ключ поточної заявки.', 'error');
+    return;
+  }
+  if (document.getElementById('jira-ai-assign-modal')) return;
+
+  const overlay = document.createElement('div');
+  overlay.id = 'jira-ai-assign-modal';
+  overlay.className = 'jira-ai-whats-new-overlay';
+  overlay.innerHTML = `
+    <div class="jira-ai-whats-new-modal jira-ai-assign-modal-box" role="dialog" aria-modal="true">
+      <div class="jira-ai-whats-new-header">
+        <h3>👤 Призначити заявки заявника (SD)</h3>
+      </div>
+      <div class="jira-ai-whats-new-body">
+        <div class="jira-ai-assign-section">
+          <span class="jira-ai-assign-label">1. Умова вибору заявок у черзі:</span>
+          <div class="jira-ai-assign-radios">
+            <label class="jira-ai-assign-radio-item">
+              <input type="radio" name="jira-ai-assign-range" value="today" checked>
+              <span>За сьогодні</span>
+            </label>
+            <label class="jira-ai-assign-radio-item">
+              <input type="radio" name="jira-ai-assign-range" value="7d">
+              <span>За останні 7 днів</span>
+            </label>
+            <label class="jira-ai-assign-radio-item">
+              <input type="radio" name="jira-ai-assign-range" value="sla">
+              <span>З не простроченим SLA</span>
+            </label>
+          </div>
+          <div id="jira-ai-assign-preview" class="jira-ai-assign-preview">⏳ Підрахунок заявок...</div>
+        </div>
+
+        <div class="jira-ai-assign-section">
+          <label class="jira-ai-assign-label" for="jira-ai-assign-user-search">2. Оберіть співробітника (виконавця):</label>
+          <input type="text" id="jira-ai-assign-user-search" class="jira-ai-assign-input" placeholder="Пошук за ПІБ або логіном...">
+          <select id="jira-ai-assign-user-select" class="jira-ai-assign-select" size="7">
+            <option value="" disabled>Завантаження списку співробітників...</option>
+          </select>
+        </div>
+
+        <label class="jira-ai-assign-checkbox-wrap">
+          <input type="checkbox" id="jira-ai-assign-in-progress-cb">
+          <span>Також перевести вибрані заявки в статус «В роботі»</span>
+        </label>
+      </div>
+      <div class="jira-ai-whats-new-footer" style="gap: 8px;">
+        <button type="button" id="jira-ai-assign-cancel-btn" class="aui-button">Скасувати</button>
+        <button type="button" id="jira-ai-assign-submit-btn" class="aui-button aui-button-primary" disabled>Призначити</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+
+  const previewEl = overlay.querySelector('#jira-ai-assign-preview');
+  const searchInput = overlay.querySelector('#jira-ai-assign-user-search');
+  const userSelect = overlay.querySelector('#jira-ai-assign-user-select');
+  const inProgressCb = overlay.querySelector('#jira-ai-assign-in-progress-cb');
+  const cancelBtn = overlay.querySelector('#jira-ai-assign-cancel-btn');
+  const submitBtn = overlay.querySelector('#jira-ai-assign-submit-btn');
+  const rangeRadios = Array.from(overlay.querySelectorAll('input[name="jira-ai-assign-range"]'));
+
+  let isSubmitting = false;
+  let loadedUsers = [];
+  let currentFound = { reporterName: 'заявника', periodLabel: 'за сьогодні', queueIssues: [] };
+  let previewRequestId = 0;
+
+  const closeModal = () => {
+    if (isSubmitting) return;
+    overlay.remove();
+  };
+
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closeModal();
+  });
+  cancelBtn.onclick = closeModal;
+
+  const updateSubmitState = () => {
+    const hasUser = Boolean(userSelect.value);
+    const count = currentFound.queueIssues.length;
+    submitBtn.disabled = isSubmitting || !hasUser || count === 0;
+    submitBtn.textContent = count > 0 ? `Призначити (${count})` : 'Призначити';
+  };
+
+  const renderUserOptions = (users, filterText = '') => {
+    const prevVal = userSelect.value;
+    const q = filterText.trim().toLowerCase();
+    const filtered = q
+      ? users.filter(u =>
+          (u.displayName || '').toLowerCase().includes(q) ||
+          (u.name || '').toLowerCase().includes(q) ||
+          (u.emailAddress || '').toLowerCase().includes(q)
+        )
+      : users;
+
+    if (filtered.length === 0) {
+      userSelect.innerHTML = '<option value="" disabled>Співробітників не знайдено</option>';
+    } else {
+      userSelect.innerHTML = filtered.map(u => {
+        const val = u.name || u.accountId || '';
+        const label = u.name ? `${u.displayName || u.name} (${u.name})` : (u.displayName || val);
+        return `<option value="${escapeTooltipHtml(val)}" data-user-type="${u.name ? 'name' : 'accountId'}">${escapeTooltipHtml(label)}</option>`;
+      }).join('');
+      if (prevVal && Array.from(userSelect.options).some(o => o.value === prevVal)) {
+        userSelect.value = prevVal;
+      }
+    }
+    updateSubmitState();
+  };
+
+  const refreshPreview = async () => {
+    const reqId = ++previewRequestId;
+    const selectedRange = rangeRadios.find(r => r.checked)?.value || 'today';
+    previewEl.textContent = '⏳ Пошук заявок у черзі SD...';
+    previewEl.className = 'jira-ai-assign-preview';
+    currentFound = { ...currentFound, queueIssues: [] };
+    updateSubmitState();
+
+    try {
+      const res = await findReporterQueueIssues(issueKey, selectedRange);
+      if (reqId !== previewRequestId) return;
+      currentFound = res;
+      if (res.queueIssues.length === 0) {
+        previewEl.textContent = `Заявок від ${res.reporterName} у черзі SD (${res.periodLabel}) не знайдено.`;
+      } else {
+        previewEl.textContent = `Знайдено заявок: ${res.queueIssues.length} (${res.reporterName}, ${res.periodLabel}).`;
+        previewEl.classList.add('has-issues');
+      }
+    } catch (err) {
+      if (reqId !== previewRequestId) return;
+      previewEl.textContent = `Помилка пошуку: ${err.message}`;
+      previewEl.classList.add('is-error');
+    }
+    updateSubmitState();
+  };
+
+  rangeRadios.forEach(r => r.addEventListener('change', refreshPreview));
+  userSelect.addEventListener('change', updateSubmitState);
+
+  searchInput.addEventListener('input', () => {
+    renderUserOptions(loadedUsers, searchInput.value);
+  });
+
+  submitBtn.onclick = async () => {
+    const selectedOpt = userSelect.options[userSelect.selectedIndex];
+    if (!selectedOpt || !selectedOpt.value || currentFound.queueIssues.length === 0 || isSubmitting) return;
+
+    const userType = selectedOpt.dataset.userType || 'name';
+    const targetUser = userType === 'accountId'
+      ? { accountId: selectedOpt.value }
+      : { name: selectedOpt.value };
+    const targetUserLabel = selectedOpt.textContent;
+    const alsoInProgress = inProgressCb.checked;
+
+    isSubmitting = true;
+    cancelBtn.disabled = true;
+    submitBtn.disabled = true;
+    rangeRadios.forEach(r => { r.disabled = true; });
+    searchInput.disabled = true;
+    userSelect.disabled = true;
+    inProgressCb.disabled = true;
+
+    let successCount = 0;
+    const errors = [];
+    const total = currentFound.queueIssues.length;
+
+    for (let i = 0; i < total; i++) {
+      const targetKey = currentFound.queueIssues[i].key;
+      submitBtn.textContent = `⏳ ${i + 1}/${total}...`;
+      try {
+        await assignIssueToUser(targetKey, targetUser);
+        if (alsoInProgress) {
+          const transitionsResp = await fetch(`/rest/api/2/issue/${targetKey}/transitions`);
+          if (transitionsResp.ok) {
+            const transJson = await transitionsResp.json();
+            const t = findInProgressTransition(transJson.transitions || []);
+            if (t) {
+              await fetch(`/rest/api/2/issue/${targetKey}/transitions`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Atlassian-Token': 'no-check'
+                },
+                body: JSON.stringify({ transition: { id: t.id } })
+              });
+            }
+          }
+        }
+        successCount++;
+        tooltipCache.delete(targetKey);
+      } catch (err) {
+        errors.push(`${targetKey}: ${err.message || 'помилка'}`);
+      }
+    }
+
+    tooltipCache.delete(issueKey);
+    isSubmitting = false;
+    overlay.remove();
+
+    if (errors.length === 0) {
+      showPageActionToast(`✅ Призначено ${successCount} заявок на ${targetUserLabel}.`, 'success');
+    } else if (successCount > 0) {
+      showPageActionToast(`⚠️ Призначено: ${successCount}. Помилки: ${errors.join('; ')}`, 'error');
+    } else {
+      showPageActionToast(`❌ Помилка призначення: ${errors.join('; ')}`, 'error');
+    }
+  };
+
+  // Запускаємо паралельно завантаження користувачів та підрахунок заявок
+  refreshPreview();
+  try {
+    loadedUsers = await fetchAssignableUsers(issueKey);
+    renderUserOptions(loadedUsers, searchInput.value);
+  } catch (err) {
+    userSelect.innerHTML = `<option value="" disabled>${escapeTooltipHtml(err.message)}</option>`;
+  }
+}
+
 function injectTakeReporterIssuesButtons() {
   const transitionsMore = document.getElementById('opsbar-transitions_more');
   if (!transitionsMore || !transitionsMore.parentNode) return;
@@ -1048,7 +1350,7 @@ function injectTakeReporterIssuesButtons() {
     todayBtn.id = 'jira-ai-take-today-btn';
     todayBtn.className = 'aui-button jira-ai-take-range-btn';
     todayBtn.href = '#';
-    todayBtn.title = 'Взяти в роботу всі заявки цього заявника в черзі за сьогодні';
+    todayBtn.title = 'Взяти в роботу всі заявки цього заявника в черзі SD за сьогодні';
     todayBtn.innerHTML = '⚡ Взяти за сьогодні';
     todayBtn.onclick = (e) => {
       e.preventDefault();
@@ -1062,13 +1364,42 @@ function injectTakeReporterIssuesButtons() {
     weekBtn.id = 'jira-ai-take-7days-btn';
     weekBtn.className = 'aui-button jira-ai-take-range-btn';
     weekBtn.href = '#';
-    weekBtn.title = 'Взяти в роботу всі заявки цього заявника в черзі за останні 7 днів';
+    weekBtn.title = 'Взяти в роботу всі заявки цього заявника в черзі SD за останні 7 днів';
     weekBtn.innerHTML = '⚡ Взяти за 7 днів';
     weekBtn.onclick = (e) => {
       e.preventDefault();
       handleTakeReporterIssues('7d', weekBtn);
     };
     parent.appendChild(weekBtn);
+  }
+
+  if (!document.getElementById('jira-ai-take-sla-btn')) {
+    const slaBtn = document.createElement('a');
+    slaBtn.id = 'jira-ai-take-sla-btn';
+    slaBtn.className = 'aui-button jira-ai-take-range-btn';
+    slaBtn.href = '#';
+    slaBtn.title = 'Взяти в роботу всі заявки цього заявника з project=SD у черзі, де ще не прострочений SLA';
+    slaBtn.innerHTML = '⚡ Взяти з SLA';
+    slaBtn.onclick = (e) => {
+      e.preventDefault();
+      handleTakeReporterIssues('sla', slaBtn);
+    };
+    parent.appendChild(slaBtn);
+  }
+
+  // Кнопка масового призначення іншому співробітнику (лише якщо є право призначати заявки)
+  if (document.getElementById('assign-issue') && !document.getElementById('jira-ai-assign-bulk-btn')) {
+    const assignBtn = document.createElement('a');
+    assignBtn.id = 'jira-ai-assign-bulk-btn';
+    assignBtn.className = 'aui-button jira-ai-assign-range-btn';
+    assignBtn.href = '#';
+    assignBtn.title = 'Призначити заявки цього заявника з черги SD іншому співробітнику';
+    assignBtn.innerHTML = '👤 Назначити...';
+    assignBtn.onclick = (e) => {
+      e.preventDefault();
+      openAssignReporterIssuesModal();
+    };
+    parent.appendChild(assignBtn);
   }
 }
 

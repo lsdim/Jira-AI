@@ -85,7 +85,10 @@
             openReminderModal(currentKey);
           };
 
-          const firstRangeBtn = document.getElementById('jira-ai-take-today-btn') || document.getElementById('jira-ai-take-7days-btn');
+          const firstRangeBtn = document.getElementById('jira-ai-take-today-btn') ||
+            document.getElementById('jira-ai-take-7days-btn') ||
+            document.getElementById('jira-ai-take-sla-btn') ||
+            document.getElementById('jira-ai-assign-bulk-btn');
           if (firstRangeBtn && firstRangeBtn.parentNode === parent) {
             parent.insertBefore(btn, firstRangeBtn);
           } else {

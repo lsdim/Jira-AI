@@ -787,6 +787,152 @@ body.theme-dark .jira-ai-take-range-btn:hover {
   color: #cce0ff !important;
 }
 
+.jira-ai-assign-range-btn {
+  margin-left: 8px !important;
+  background-color: #eae6ff !important;
+  border-color: #c0b6f2 !important;
+  color: #403294 !important;
+  font-weight: 500;
+}
+
+.jira-ai-assign-range-btn:hover {
+  background-color: #c0b6f2 !important;
+  color: #2c2169 !important;
+}
+
+html[data-color-mode="dark"] .jira-ai-assign-range-btn,
+body.theme-dark .jira-ai-assign-range-btn {
+  background-color: #2b2442 !important;
+  border-color: #6e5dc6 !important;
+  color: #b8acf6 !important;
+}
+
+html[data-color-mode="dark"] .jira-ai-assign-range-btn:hover,
+body.theme-dark .jira-ai-assign-range-btn:hover {
+  background-color: #352c63 !important;
+  border-color: #9f8fef !important;
+  color: #dfd8fd !important;
+}
+
+/* Модальне вікно масового призначення заявок */
+.jira-ai-assign-modal-box {
+  width: 480px;
+  max-width: 94vw;
+}
+
+.jira-ai-assign-section {
+  margin-bottom: 14px;
+}
+
+.jira-ai-assign-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: #5e6c84;
+  margin-bottom: 6px;
+}
+
+.jira-ai-assign-radios {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.jira-ai-assign-radio-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #172b4d;
+  cursor: pointer;
+  margin: 0;
+}
+
+.jira-ai-assign-preview {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  background: #f4f5f7;
+  color: #42526e;
+}
+
+.jira-ai-assign-preview.has-issues {
+  background: #deebff;
+  color: #0747a6;
+  font-weight: 600;
+}
+
+.jira-ai-assign-preview.is-error {
+  background: #ffebe6;
+  color: #bf2600;
+}
+
+.jira-ai-assign-input,
+.jira-ai-assign-select {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #dfe1e6;
+  border-radius: 4px;
+  padding: 7px 9px;
+  font-size: 13px;
+  background: #ffffff;
+  color: #172b4d;
+}
+
+.jira-ai-assign-input {
+  margin-bottom: 6px;
+}
+
+.jira-ai-assign-checkbox-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #42526e;
+  cursor: pointer;
+  margin: 0;
+}
+
+html[data-color-mode="dark"] .jira-ai-assign-label,
+body.theme-dark .jira-ai-assign-label {
+  color: #9fadbc;
+}
+
+html[data-color-mode="dark"] .jira-ai-assign-radio-item,
+body.theme-dark .jira-ai-assign-radio-item,
+html[data-color-mode="dark"] .jira-ai-assign-checkbox-wrap,
+body.theme-dark .jira-ai-assign-checkbox-wrap {
+  color: #dee4ea;
+}
+
+html[data-color-mode="dark"] .jira-ai-assign-preview,
+body.theme-dark .jira-ai-assign-preview {
+  background: #22272b;
+  color: #b6c2cf;
+}
+
+html[data-color-mode="dark"] .jira-ai-assign-preview.has-issues,
+body.theme-dark .jira-ai-assign-preview.has-issues {
+  background: #1c2b41;
+  color: #85b8ff;
+}
+
+html[data-color-mode="dark"] .jira-ai-assign-preview.is-error,
+body.theme-dark .jira-ai-assign-preview.is-error {
+  background: #42221f;
+  color: #fd9891;
+}
+
+html[data-color-mode="dark"] .jira-ai-assign-input,
+body.theme-dark .jira-ai-assign-input,
+html[data-color-mode="dark"] .jira-ai-assign-select,
+body.theme-dark .jira-ai-assign-select {
+  background: #1d2125;
+  border-color: #38414a;
+  color: #dee4ea;
+}
+
 .jira-ai-action-toast {
   position: fixed;
   bottom: 24px;
