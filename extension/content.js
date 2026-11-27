@@ -924,10 +924,159 @@ function fillJiraFields(data) {
   }
 }
 
+function getCurrentOpenedIssueKey() {
+  const match = window.location.href.match(/\/([A-Z0-9]+-\d+)(?:\/|$|\?|\#)/i) || window.location.href.match(/([A-Z0-9]+-\d+)/i);
+  return match ? match[1] : null;
+}
+
+function showPageActionToast(message, type = 'info') {
+  const existing = document.getElementById('jira-ai-action-toast');
+  if (existing) existing.remove();
+
+  const toast = document.createElement('div');
+  toast.id = 'jira-ai-action-toast';
+  toast.className = `jira-ai-action-toast jira-ai-action-toast-${type}`;
+  toast.innerHTML = `
+    <span class="jira-ai-action-toast-text">${escapeTooltipHtml(message)}</span>
+    <button type="button" class="jira-ai-action-toast-close" title="Закрити">✕</button>
+  `;
+
+  document.body.appendChild(toast);
+
+  const removeToast = () => {
+    if (toast.parentNode) toast.remove();
+  };
+
+  toast.querySelector('.jira-ai-action-toast-close').onclick = removeToast;
+  setTimeout(removeToast, 6000);
+}
+
+let isBulkTakeBusy = false;
+
+async function handleTakeReporterIssues(range, triggerBtn) {
+  if (isBulkTakeBusy) return;
+  const issueKey = getCurrentOpenedIssueKey();
+  if (!issueKey) {
+    showPageActionToast('Не вдалося визначити ключ поточної заявки.', 'error');
+    return;
+  }
+
+  const todayBtn = document.getElementById('jira-ai-take-today-btn');
+  const weekBtn = document.getElementById('jira-ai-take-7days-btn');
+  const originalText = triggerBtn.innerHTML;
+
+  const setButtonsBusy = (busy) => {
+    isBulkTakeBusy = busy;
+    [todayBtn, weekBtn].forEach(b => {
+      if (!b) return;
+      b.style.pointerEvents = busy ? 'none' : '';
+      b.style.opacity = busy ? '0.65' : '';
+    });
+  };
+
+  setButtonsBusy(true);
+  triggerBtn.innerHTML = '⏳ Пошук...';
+
+  try {
+    const issueResp = await fetch(`/rest/api/2/issue/${issueKey}?fields=reporter`);
+    if (!issueResp.ok) throw new Error(`Помилка отримання даних заявки (${issueResp.status})`);
+    const issueData = await issueResp.json();
+    const reporter = issueData.fields?.reporter;
+    const reporterKey = reporter?.name || reporter?.key;
+    const reporterName = reporter?.displayName || reporterKey || 'заявника';
+
+    if (!reporterKey) {
+      throw new Error('Не вдалося визначити заявника.');
+    }
+
+    const dateFilter = range === 'today' ? 'created >= startOfDay()' : 'created >= -7d';
+    const jql = `reporter = "${reporterKey}" AND ${dateFilter} ORDER BY created DESC`;
+    const searchResp = await fetch(`/rest/api/2/search?jql=${encodeURIComponent(jql)}&maxResults=50&fields=summary,status,created`);
+    if (!searchResp.ok) throw new Error(`Помилка пошуку заявок (${searchResp.status})`);
+
+    const searchData = await searchResp.json();
+    const allIssues = searchData.issues || [];
+    const queueIssues = allIssues.filter(it => isQueueStatus(it.fields?.status));
+
+    const periodLabel = range === 'today' ? 'за сьогодні' : 'за 7 днів';
+    if (queueIssues.length === 0) {
+      showPageActionToast(`Немає заявок від ${reporterName} у черзі ${periodLabel}.`, 'info');
+      return;
+    }
+
+    let successCount = 0;
+    const errors = [];
+
+    for (let i = 0; i < queueIssues.length; i++) {
+      const targetKey = queueIssues[i].key;
+      triggerBtn.innerHTML = `⏳ ${i + 1}/${queueIssues.length}...`;
+      try {
+        await takeIssueInProgress(targetKey);
+        successCount++;
+        tooltipCache.delete(targetKey);
+      } catch (err) {
+        errors.push(`${targetKey}: ${err.message || 'помилка'}`);
+      }
+    }
+
+    tooltipCache.delete(issueKey);
+
+    if (errors.length === 0) {
+      showPageActionToast(`✅ Взято в роботу ${successCount} заявок (${reporterName}, ${periodLabel}).`, 'success');
+    } else if (successCount > 0) {
+      showPageActionToast(`⚠️ Взято: ${successCount}. Помилки: ${errors.join('; ')}`, 'error');
+    } else {
+      showPageActionToast(`❌ Не вдалося взяти заявки: ${errors.join('; ')}`, 'error');
+    }
+  } catch (err) {
+    showPageActionToast(`❌ ${err.message || 'Помилка виконання'}`, 'error');
+  } finally {
+    triggerBtn.innerHTML = originalText;
+    setButtonsBusy(false);
+  }
+}
+
+function injectTakeReporterIssuesButtons() {
+  const transitionsMore = document.getElementById('opsbar-transitions_more');
+  if (!transitionsMore || !transitionsMore.parentNode) return;
+  if (!getCurrentOpenedIssueKey()) return;
+
+  const parent = transitionsMore.parentNode;
+
+  if (!document.getElementById('jira-ai-take-today-btn')) {
+    const todayBtn = document.createElement('a');
+    todayBtn.id = 'jira-ai-take-today-btn';
+    todayBtn.className = 'aui-button jira-ai-take-range-btn';
+    todayBtn.href = '#';
+    todayBtn.title = 'Взяти в роботу всі заявки цього заявника в черзі за сьогодні';
+    todayBtn.innerHTML = '⚡ Взяти за сьогодні';
+    todayBtn.onclick = (e) => {
+      e.preventDefault();
+      handleTakeReporterIssues('today', todayBtn);
+    };
+    parent.appendChild(todayBtn);
+  }
+
+  if (!document.getElementById('jira-ai-take-7days-btn')) {
+    const weekBtn = document.createElement('a');
+    weekBtn.id = 'jira-ai-take-7days-btn';
+    weekBtn.className = 'aui-button jira-ai-take-range-btn';
+    weekBtn.href = '#';
+    weekBtn.title = 'Взяти в роботу всі заявки цього заявника в черзі за останні 7 днів';
+    weekBtn.innerHTML = '⚡ Взяти за 7 днів';
+    weekBtn.onclick = (e) => {
+      e.preventDefault();
+      handleTakeReporterIssues('7d', weekBtn);
+    };
+    parent.appendChild(weekBtn);
+  }
+}
+
 // --- Ініціалізація ---
 const observer = new MutationObserver(() => {
   injectAIButtonIntoDialog();
   injectComplexitySelector();
+  injectTakeReporterIssuesButtons();
   chrome.storage.local.get({ enableIPHighlighting: true, enablePhoneHighlighting: true, enableBarcodeHighlighting: true, enableExtraHighlighting: true }, (items) => {
     if (items.enableIPHighlighting || items.enablePhoneHighlighting || items.enableBarcodeHighlighting || items.enableExtraHighlighting) processHighlights();
   });
@@ -936,6 +1085,7 @@ const observer = new MutationObserver(() => {
 observer.observe(document.body, { childList: true, subtree: true });
 injectAIButtonIntoDialog();
 injectComplexitySelector();
+injectTakeReporterIssuesButtons();
 
 // Перевіряємо налаштування перед запуском
 chrome.storage.local.get({ 
