@@ -1027,15 +1027,13 @@ async function handleTakeReporterIssues(range, triggerBtn) {
     return;
   }
 
-  const todayBtn = document.getElementById('jira-ai-take-today-btn');
-  const weekBtn = document.getElementById('jira-ai-take-7days-btn');
-  const slaBtn = document.getElementById('jira-ai-take-sla-btn');
+  const dropdownBtn = document.getElementById('jira-ai-take-dropdown-btn');
   const assignBtn = document.getElementById('jira-ai-assign-bulk-btn');
   const originalText = triggerBtn.innerHTML;
 
   const setButtonsBusy = (busy) => {
     isBulkTakeBusy = busy;
-    [todayBtn, weekBtn, slaBtn, assignBtn].forEach(b => {
+    [dropdownBtn, assignBtn].forEach(b => {
       if (!b) return;
       b.style.pointerEvents = busy ? 'none' : '';
       b.style.opacity = busy ? '0.65' : '';
@@ -1345,46 +1343,58 @@ function injectTakeReporterIssuesButtons() {
 
   const parent = transitionsMore.parentNode;
 
-  if (!document.getElementById('jira-ai-take-today-btn')) {
-    const todayBtn = document.createElement('a');
-    todayBtn.id = 'jira-ai-take-today-btn';
-    todayBtn.className = 'aui-button jira-ai-take-range-btn';
-    todayBtn.href = '#';
-    todayBtn.title = 'Взяти в роботу всі заявки цього заявника в черзі SD за сьогодні';
-    todayBtn.innerHTML = '⚡ Взяти за сьогодні';
-    todayBtn.onclick = (e) => {
+  if (!document.getElementById('jira-ai-take-dropdown-wrap')) {
+    const wrap = document.createElement('span');
+    wrap.id = 'jira-ai-take-dropdown-wrap';
+    wrap.className = 'jira-ai-take-dropdown-wrap';
+
+    const mainBtn = document.createElement('a');
+    mainBtn.id = 'jira-ai-take-dropdown-btn';
+    mainBtn.className = 'aui-button jira-ai-take-range-btn';
+    mainBtn.href = '#';
+    mainBtn.title = 'Взяти в роботу заявки заявника з черги SD';
+    mainBtn.innerHTML = '⚡ Взяти в роботу ▾';
+
+    const menu = document.createElement('div');
+    menu.id = 'jira-ai-take-dropdown-menu';
+    menu.className = 'jira-ai-take-dropdown-menu';
+    menu.style.display = 'none';
+    menu.innerHTML = `
+      <button type="button" class="jira-ai-take-dropdown-item" data-range="today" title="Взяти в роботу всі заявки цього заявника в черзі SD за сьогодні">📅 За сьогодні</button>
+      <button type="button" class="jira-ai-take-dropdown-item" data-range="7d" title="Взяти в роботу всі заявки цього заявника в черзі SD за останні 7 днів">🗓️ За 7 днів</button>
+      <button type="button" class="jira-ai-take-dropdown-item" data-range="sla" title="Взяти в роботу всі заявки цього заявника з project=SD у черзі, де ще не прострочений SLA">⏱️ З не простроченим SLA</button>
+    `;
+
+    mainBtn.onclick = (e) => {
       e.preventDefault();
-      handleTakeReporterIssues('today', todayBtn);
+      e.stopPropagation();
+      if (isBulkTakeBusy) return;
+      menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
     };
-    parent.appendChild(todayBtn);
+
+    menu.querySelectorAll('.jira-ai-take-dropdown-item').forEach(item => {
+      item.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        menu.style.display = 'none';
+        handleTakeReporterIssues(item.dataset.range, mainBtn);
+      };
+    });
+
+    wrap.appendChild(mainBtn);
+    wrap.appendChild(menu);
+    parent.appendChild(wrap);
   }
 
-  if (!document.getElementById('jira-ai-take-7days-btn')) {
-    const weekBtn = document.createElement('a');
-    weekBtn.id = 'jira-ai-take-7days-btn';
-    weekBtn.className = 'aui-button jira-ai-take-range-btn';
-    weekBtn.href = '#';
-    weekBtn.title = 'Взяти в роботу всі заявки цього заявника в черзі SD за останні 7 днів';
-    weekBtn.innerHTML = '⚡ Взяти за 7 днів';
-    weekBtn.onclick = (e) => {
-      e.preventDefault();
-      handleTakeReporterIssues('7d', weekBtn);
-    };
-    parent.appendChild(weekBtn);
-  }
-
-  if (!document.getElementById('jira-ai-take-sla-btn')) {
-    const slaBtn = document.createElement('a');
-    slaBtn.id = 'jira-ai-take-sla-btn';
-    slaBtn.className = 'aui-button jira-ai-take-range-btn';
-    slaBtn.href = '#';
-    slaBtn.title = 'Взяти в роботу всі заявки цього заявника з project=SD у черзі, де ще не прострочений SLA';
-    slaBtn.innerHTML = '⚡ Взяти з SLA';
-    slaBtn.onclick = (e) => {
-      e.preventDefault();
-      handleTakeReporterIssues('sla', slaBtn);
-    };
-    parent.appendChild(slaBtn);
+  if (!window.__jiraAiTakeDropdownDocListener) {
+    window.__jiraAiTakeDropdownDocListener = true;
+    document.addEventListener('click', (e) => {
+      const wrap = document.getElementById('jira-ai-take-dropdown-wrap');
+      const menu = document.getElementById('jira-ai-take-dropdown-menu');
+      if (wrap && menu && !wrap.contains(e.target)) {
+        menu.style.display = 'none';
+      }
+    });
   }
 
   // Кнопка масового призначення іншому співробітнику (лише якщо є право призначати заявки)

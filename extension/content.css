@@ -787,6 +787,60 @@ body.theme-dark .jira-ai-take-range-btn:hover {
   color: #cce0ff !important;
 }
 
+.jira-ai-take-dropdown-wrap {
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.jira-ai-take-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 8px;
+  min-width: 215px;
+  background: #ffffff;
+  border: 1px solid #dfe1e6;
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgba(9, 30, 66, 0.2);
+  z-index: 9999;
+  padding: 4px 0;
+}
+
+.jira-ai-take-dropdown-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 7px 12px;
+  font-size: 13px;
+  color: #172b4d;
+  cursor: pointer;
+}
+
+.jira-ai-take-dropdown-item:hover {
+  background: #f4f5f7;
+  color: #0052cc;
+}
+
+html[data-color-mode="dark"] .jira-ai-take-dropdown-menu,
+body.theme-dark .jira-ai-take-dropdown-menu {
+  background: #22272b;
+  border-color: #38414a;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+}
+
+html[data-color-mode="dark"] .jira-ai-take-dropdown-item,
+body.theme-dark .jira-ai-take-dropdown-item {
+  color: #dee4ea;
+}
+
+html[data-color-mode="dark"] .jira-ai-take-dropdown-item:hover,
+body.theme-dark .jira-ai-take-dropdown-item:hover {
+  background: #2c333a;
+  color: #85b8ff;
+}
+
 .jira-ai-assign-range-btn {
   margin-left: 8px !important;
   background-color: #eae6ff !important;
