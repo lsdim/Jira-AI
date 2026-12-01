@@ -491,40 +491,11 @@ function escapeTooltipHtml(str) {
 
 function isQueueStatus(status) {
   if (!status) return false;
-  const name = (typeof status === 'string' ? status : status.name || '').toLowerCase();
-  const categoryKey = typeof status === 'object' ? status.statusCategory?.key : '';
-
-  if (
-    name.includes('роботі') ||
-    name.includes('progress') ||
-    name.includes('вирішен') ||
-    name.includes('закрит') ||
-    name.includes('опрацьован') ||
-    name.includes('скасован') ||
-    name.includes('done') ||
-    name.includes('closed') ||
-    name.includes('resolved') ||
-    name.includes('cancel')
-  ) {
-    return false;
-  }
-
-  if (
-    name.includes('черз') ||
-    name.includes('черга') ||
-    name.includes('queue') ||
-    name.includes('відкрит') ||
-    name.includes('open') ||
-    name.includes('нова') ||
-    name.includes('new') ||
-    name.includes('to do') ||
-    name.includes('очіку') ||
-    categoryKey === 'new'
-  ) {
+  if (typeof status === 'object' && String(status.id) === '10206') {
     return true;
   }
-
-  return false;
+  const name = (typeof status === 'string' ? status : status.name || '').trim().toLowerCase();
+  return name === 'в черзі';
 }
 
 async function getCurrentJiraUser() {
@@ -1211,14 +1182,14 @@ async function findReporterQueueIssues(issueKey, range) {
   let periodLabel;
 
   if (range === 'sla') {
-    jql = `project = "SD" AND reporter = "${reporterKey}" AND resolution is EMPTY ORDER BY created DESC`;
+    jql = `project = "SD" AND reporter = "${reporterKey}" AND status = 10206 AND resolution is EMPTY ORDER BY created DESC`;
     fields = 'summary,status,created,customfield_10641';
     periodLabel = 'з не простроченим SLA';
   } else if (range === 'today') {
-    jql = `project = "SD" AND reporter = "${reporterKey}" AND created >= startOfDay() ORDER BY created DESC`;
+    jql = `project = "SD" AND reporter = "${reporterKey}" AND status = 10206 AND created >= startOfDay() ORDER BY created DESC`;
     periodLabel = 'за сьогодні';
   } else {
-    jql = `project = "SD" AND reporter = "${reporterKey}" AND created >= -7d ORDER BY created DESC`;
+    jql = `project = "SD" AND reporter = "${reporterKey}" AND status = 10206 AND created >= -7d ORDER BY created DESC`;
     periodLabel = 'за 7 днів';
   }
 
