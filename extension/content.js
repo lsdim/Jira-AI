@@ -133,6 +133,130 @@ function setTicketComplexity(level) {
   worksField.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
+const AI_EVALUATION_REGEX = /\n?\s*\[Оцінка ШІ:\s*(Справився|Не справився)\]/g;
+
+function getDialogCommentElements() {
+  const commentIframe = document.querySelector('iframe[id^="mce_"][id$="_ifr"]');
+  const hiddenTextarea = document.querySelector(JIRA_CONFIG.selectors.dialogComment);
+  const editorBody = commentIframe?.contentDocument?.getElementById('tinymce') || null;
+  return { hiddenTextarea, editorBody };
+}
+
+function getDialogCommentText() {
+  const { hiddenTextarea, editorBody } = getDialogCommentElements();
+  if (editorBody) {
+    const plainText = editorBody.innerText.replace(/\u00a0/g, ' ').trim();
+    const isEmpty = plainText === '' || editorBody.innerHTML === '<p><br></p>' || editorBody.innerHTML === '<br>';
+    return isEmpty ? '' : editorBody.innerText.replace(/\u00a0/g, ' ');
+  }
+  return hiddenTextarea ? hiddenTextarea.value : '';
+}
+
+function setDialogCommentText(text) {
+  const { hiddenTextarea, editorBody } = getDialogCommentElements();
+  const value = text || '';
+
+  const syncTextarea = (val) => {
+    if (!hiddenTextarea) return;
+    hiddenTextarea.value = val;
+    hiddenTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+    hiddenTextarea.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  if (editorBody && hiddenTextarea) {
+    const htmlContent = value ? value.replace(/\n/g, '<br>') : '<br>';
+    editorBody.innerHTML = `<p>${htmlContent}</p>`;
+    syncTextarea(value);
+
+    if (!editorBody.dataset.aiSyncBound) {
+      const onEditorChange = () => {
+        const plainText = editorBody.innerText.replace(/\u00a0/g, ' ').trim();
+        const isEmpty = plainText === '' || editorBody.innerHTML === '<p><br></p>' || editorBody.innerHTML === '<br>';
+        syncTextarea(isEmpty ? '' : editorBody.innerText);
+      };
+      editorBody.addEventListener('input', onEditorChange);
+      editorBody.addEventListener('keyup', onEditorChange);
+      editorBody.addEventListener('paste', onEditorChange);
+      editorBody.dataset.aiSyncBound = '1';
+    }
+  } else if (hiddenTextarea) {
+    syncTextarea(value);
+  }
+}
+
+function injectAiEvaluationSelector() {
+  chrome.storage.local.get({ enableAiEvaluation: false }, (items) => {
+    if (!items.enableAiEvaluation) {
+      const existing = document.getElementById('ai-evaluation-selector');
+      if (existing) existing.remove();
+      return;
+    }
+
+    const anchorField = document.querySelector(JIRA_CONFIG.selectors.dialogResolution)
+      || document.querySelector(JIRA_CONFIG.selectors.dialogComment);
+    if (!anchorField || document.getElementById('ai-evaluation-selector')) return;
+
+    const container = document.createElement('div');
+    container.id = 'ai-evaluation-selector';
+    container.className = 'ai-evaluation-container';
+
+    const label = document.createElement('span');
+    label.className = 'ai-evaluation-label';
+    label.innerText = 'Оцінка ШІ:';
+    container.appendChild(label);
+
+    const options = [
+      { status: 'success', text: '👍 Справився', value: 'Справився', title: 'ШІ справився з роботою' },
+      { status: 'fail', text: '👎 Не справився', value: 'Не справився', title: 'ШІ не справився з роботою' }
+    ];
+
+    const currentComment = getDialogCommentText();
+
+    options.forEach(opt => {
+      const btn = document.createElement('button');
+      btn.className = 'ai-evaluation-btn';
+      btn.type = 'button';
+      btn.innerText = opt.text;
+      btn.title = opt.title;
+      btn.dataset.status = opt.status;
+
+      if (currentComment.includes(`[Оцінка ШІ: ${opt.value}]`)) {
+        btn.classList.add('active');
+      }
+
+      btn.onclick = (e) => {
+        e.preventDefault();
+        setAiEvaluationStatus(opt.value);
+        container.querySelectorAll('.ai-evaluation-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+      };
+
+      container.appendChild(btn);
+    });
+
+    anchorField.parentNode.appendChild(container);
+  });
+}
+
+function setAiEvaluationStatus(statusLabel) {
+  const { hiddenTextarea, editorBody } = getDialogCommentElements();
+  if (!hiddenTextarea && !editorBody) return;
+
+  const evaluationString = `[Оцінка ШІ: ${statusLabel}]`;
+  let currentValue = getDialogCommentText();
+
+  if (AI_EVALUATION_REGEX.test(currentValue)) {
+    currentValue = currentValue.replace(AI_EVALUATION_REGEX, '');
+  }
+  AI_EVALUATION_REGEX.lastIndex = 0;
+
+  const newValue = currentValue.trim()
+    ? currentValue.trim() + '\n' + evaluationString
+    : evaluationString;
+
+  setDialogCommentText(newValue);
+}
+
 function getTicketData() {
   const summary = document.querySelector(JIRA_CONFIG.selectors.summary)?.innerText || '';
   let description = document.querySelector(JIRA_CONFIG.selectors.description)?.innerText || '';
@@ -890,38 +1014,17 @@ function fillJiraFields(data) {
     resolutionField.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  const commentIframe = document.querySelector('iframe[id^="mce_"][id$="_ifr"]');
-  const hiddenTextarea = document.querySelector(JIRA_CONFIG.selectors.dialogComment);
-  
-  const syncComment = (val) => {
-    if (!hiddenTextarea) return;
-    hiddenTextarea.value = val;
-    hiddenTextarea.dispatchEvent(new Event('input', { bubbles: true }));
-    hiddenTextarea.dispatchEvent(new Event('change', { bubbles: true }));
-  };
+  const existingComment = getDialogCommentText();
+  const existingEvaluation = existingComment.match(AI_EVALUATION_REGEX);
+  AI_EVALUATION_REGEX.lastIndex = 0;
 
-  if (commentIframe?.contentDocument && hiddenTextarea) {
-    const editorBody = commentIframe.contentDocument.getElementById('tinymce');
-    if (editorBody) {
-      // Замінюємо переноси рядків на <br> для HTML редактора
-      const htmlContent = (data.userComment || '').replace(/\n/g, '<br>');
-      editorBody.innerHTML = `<p>${htmlContent}</p>`;
-      syncComment(data.userComment || '');
-
-      const onEditorChange = () => {
-        const plainText = editorBody.innerText.replace(/\u00a0/g, ' ').trim();
-        const isEmpty = plainText === "" || editorBody.innerHTML === "<p><br></p>" || editorBody.innerHTML === "<br>";
-        // Синхронізуємо: або порожньо, або актуальний текст із редактора
-        syncComment(isEmpty ? "" : editorBody.innerText);
-      };
-
-      editorBody.addEventListener('input', onEditorChange);
-      editorBody.addEventListener('keyup', onEditorChange);
-      editorBody.addEventListener('paste', onEditorChange);
-    }
-  } else if (hiddenTextarea) {
-    syncComment(data.userComment || '');
+  let newComment = data.userComment || '';
+  if (existingEvaluation) {
+    const cleanEval = existingEvaluation[0].trim();
+    newComment = newComment.trim() ? newComment.trim() + '\n' + cleanEval : cleanEval;
   }
+
+  setDialogCommentText(newComment);
 }
 
 function getCurrentOpenedIssueKey() {
@@ -1433,6 +1536,7 @@ function injectTakeReporterIssuesButtons() {
 const observer = new MutationObserver(() => {
   injectAIButtonIntoDialog();
   injectComplexitySelector();
+  injectAiEvaluationSelector();
   injectTakeReporterIssuesButtons();
   chrome.storage.local.get({ enableIPHighlighting: true, enablePhoneHighlighting: true, enableBarcodeHighlighting: true, enableExtraHighlighting: true }, (items) => {
     if (items.enableIPHighlighting || items.enablePhoneHighlighting || items.enableBarcodeHighlighting || items.enableExtraHighlighting) processHighlights();
@@ -1442,6 +1546,7 @@ const observer = new MutationObserver(() => {
 observer.observe(document.body, { childList: true, subtree: true });
 injectAIButtonIntoDialog();
 injectComplexitySelector();
+injectAiEvaluationSelector();
 injectTakeReporterIssuesButtons();
 
 // Перевіряємо налаштування перед запуском

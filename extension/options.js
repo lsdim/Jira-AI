@@ -32,6 +32,7 @@ document.getElementById('save').onclick = () => {
     enableSignature: document.getElementById('enableSignature').checked,
     signatureText: document.getElementById('signatureText').value,
     enableComplexity: document.getElementById('enableComplexity').checked,
+    enableAiEvaluation: document.getElementById('enableAiEvaluation').checked,
     enableReminders: document.getElementById('enableReminders').checked,
     // Налаштування відстеження SLA
     enableSlaTracking: document.getElementById('enableSlaTracking').checked,
@@ -70,6 +71,7 @@ function loadOptions() {
     enableSignature: true,
     signatureText: 'З повагою, ІТ підтримка АТ "Укрпошта"',
     enableComplexity: false,
+    enableAiEvaluation: false,
     enableReminders: true,
     // Значення за замовчуванням для SLA
     enableSlaTracking: false,
@@ -98,6 +100,7 @@ function loadOptions() {
     document.getElementById('enableSignature').checked = items.enableSignature;
     document.getElementById('signatureText').value = items.signatureText;
     document.getElementById('enableComplexity').checked = items.enableComplexity !== false;
+    document.getElementById('enableAiEvaluation').checked = Boolean(items.enableAiEvaluation);
     document.getElementById('enableReminders').checked = items.enableReminders !== false;
 
     // SLA поля
