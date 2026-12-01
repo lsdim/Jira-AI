@@ -133,23 +133,13 @@ function setTicketComplexity(level) {
   worksField.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-const AI_EVALUATION_REGEX = /\n?\s*\[Оцінка ШІ:\s*(Справився|Не справився)\]/g;
+const AI_EVALUATION_EXACT_REGEX = /^\s*\[Оцінка ШІ:\s*(Справився|Не справився)\]\s*$/;
 
 function getDialogCommentElements() {
   const commentIframe = document.querySelector('iframe[id^="mce_"][id$="_ifr"]');
   const hiddenTextarea = document.querySelector(JIRA_CONFIG.selectors.dialogComment);
   const editorBody = commentIframe?.contentDocument?.getElementById('tinymce') || null;
   return { hiddenTextarea, editorBody };
-}
-
-function getDialogCommentText() {
-  const { hiddenTextarea, editorBody } = getDialogCommentElements();
-  if (editorBody) {
-    const plainText = editorBody.innerText.replace(/\u00a0/g, ' ').trim();
-    const isEmpty = plainText === '' || editorBody.innerHTML === '<p><br></p>' || editorBody.innerHTML === '<br>';
-    return isEmpty ? '' : editorBody.innerText.replace(/\u00a0/g, ' ');
-  }
-  return hiddenTextarea ? hiddenTextarea.value : '';
 }
 
 function setDialogCommentText(text) {
@@ -184,6 +174,101 @@ function setDialogCommentText(text) {
   }
 }
 
+function getDialogIssueKey() {
+  const fromUrl = typeof getCurrentOpenedIssueKey === 'function' ? getCurrentOpenedIssueKey() : null;
+  if (fromUrl) return fromUrl;
+
+  const keyEl = document.querySelector('#key-val, .aui-dialog2-header-main, .jira-dialog-heading');
+  const match = keyEl?.innerText?.match(/\b([A-Z][A-Z0-9]+-\d+)\b/);
+  return match ? match[1] : null;
+}
+
+async function fetchIssueComments(issueKey) {
+  const resp = await fetch(`/rest/api/2/issue/${issueKey}/comment`);
+  if (!resp.ok) {
+    throw new Error(`Не вдалося отримати коментарі (${resp.status})`);
+  }
+  const data = await resp.json();
+  return data.comments || [];
+}
+
+async function deleteJiraComment(issueKey, commentId) {
+  const resp = await fetch(`/rest/api/2/issue/${issueKey}/comment/${commentId}`, {
+    method: 'DELETE',
+    headers: {
+      'X-Atlassian-Token': 'no-check'
+    }
+  });
+  if (!resp.ok) {
+    throw new Error(`Не вдалося видалити попередній коментар (${resp.status})`);
+  }
+}
+
+async function createInternalJiraComment(issueKey, bodyText) {
+  // Спочатку використовуємо Jira Service Desk API (гарантовано внутрішній коментар: public: false)
+  const sdResp = await fetch(`/rest/servicedeskapi/request/${issueKey}/comment`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Atlassian-Token': 'no-check'
+    },
+    body: JSON.stringify({
+      body: bodyText,
+      public: false
+    })
+  });
+
+  if (sdResp.ok) return await sdResp.json();
+
+  // Fallback на Jira REST API v2 з властивістю sd.public.comment (internal: true)
+  const jiraResp = await fetch(`/rest/api/2/issue/${issueKey}/comment`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Atlassian-Token': 'no-check'
+    },
+    body: JSON.stringify({
+      body: bodyText,
+      properties: [
+        {
+          key: 'sd.public.comment',
+          value: { internal: true }
+        }
+      ]
+    })
+  });
+
+  if (!jiraResp.ok) {
+    let errText = '';
+    try {
+      const errJson = await jiraResp.json();
+      errText = (errJson.errorMessages || []).join('; ') || Object.values(errJson.errors || {}).join('; ');
+    } catch (_) {}
+    throw new Error(errText || `Не вдалося створити внутрішній коментар (${jiraResp.status})`);
+  }
+
+  return await jiraResp.json();
+}
+
+async function syncAiEvaluationButtonState(container) {
+  const issueKey = getDialogIssueKey();
+  if (!issueKey) return;
+
+  try {
+    const comments = await fetchIssueComments(issueKey);
+    const existing = comments.find(c => typeof c.body === 'string' && AI_EVALUATION_EXACT_REGEX.test(c.body));
+    if (!existing) return;
+
+    const match = existing.body.match(AI_EVALUATION_EXACT_REGEX);
+    const value = match?.[1];
+    container.querySelectorAll('.ai-evaluation-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.value === value);
+    });
+  } catch (e) {
+    console.warn('[Jira AI Helper] Не вдалося синхронізувати стан оцінки ШІ:', e);
+  }
+}
+
 function injectAiEvaluationSelector() {
   chrome.storage.local.get({ enableAiEvaluation: false }, (items) => {
     if (!items.enableAiEvaluation) {
@@ -210,8 +295,6 @@ function injectAiEvaluationSelector() {
       { status: 'fail', text: '👎 Не справився', value: 'Не справився', title: 'ШІ не справився з роботою' }
     ];
 
-    const currentComment = getDialogCommentText();
-
     options.forEach(opt => {
       const btn = document.createElement('button');
       btn.className = 'ai-evaluation-btn';
@@ -219,42 +302,72 @@ function injectAiEvaluationSelector() {
       btn.innerText = opt.text;
       btn.title = opt.title;
       btn.dataset.status = opt.status;
+      btn.dataset.value = opt.value;
+      btn.dataset.defaultText = opt.text;
 
-      if (currentComment.includes(`[Оцінка ШІ: ${opt.value}]`)) {
-        btn.classList.add('active');
-      }
-
-      btn.onclick = (e) => {
+      btn.onclick = async (e) => {
         e.preventDefault();
-        setAiEvaluationStatus(opt.value);
-        container.querySelectorAll('.ai-evaluation-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+        await handleAiEvaluationClick(container, btn, opt.value);
       };
 
       container.appendChild(btn);
     });
 
     anchorField.parentNode.appendChild(container);
+    syncAiEvaluationButtonState(container);
   });
 }
 
-function setAiEvaluationStatus(statusLabel) {
-  const { hiddenTextarea, editorBody } = getDialogCommentElements();
-  if (!hiddenTextarea && !editorBody) return;
-
-  const evaluationString = `[Оцінка ШІ: ${statusLabel}]`;
-  let currentValue = getDialogCommentText();
-
-  if (AI_EVALUATION_REGEX.test(currentValue)) {
-    currentValue = currentValue.replace(AI_EVALUATION_REGEX, '');
+async function handleAiEvaluationClick(container, clickedBtn, statusLabel) {
+  const issueKey = getDialogIssueKey();
+  if (!issueKey) {
+    if (typeof showPageActionToast === 'function') {
+      showPageActionToast('Не вдалося визначити ключ заявки для коментаря', 'error');
+    }
+    return;
   }
-  AI_EVALUATION_REGEX.lastIndex = 0;
 
-  const newValue = currentValue.trim()
-    ? currentValue.trim() + '\n' + evaluationString
-    : evaluationString;
+  const buttons = Array.from(container.querySelectorAll('.ai-evaluation-btn'));
+  buttons.forEach(b => { b.disabled = true; });
+  clickedBtn.innerText = '⏳ Збереження...';
 
-  setDialogCommentText(newValue);
+  try {
+    const evaluationString = `[Оцінка ШІ: ${statusLabel}]`;
+    const comments = await fetchIssueComments(issueKey);
+    const existingEvalComments = comments.filter(
+      c => typeof c.body === 'string' && AI_EVALUATION_EXACT_REGEX.test(c.body)
+    );
+
+    const alreadyHasSameOnly = existingEvalComments.length === 1
+      && existingEvalComments[0].body.trim() === evaluationString;
+
+    if (!alreadyHasSameOnly) {
+      for (const oldComment of existingEvalComments) {
+        await deleteJiraComment(issueKey, oldComment.id);
+      }
+      await createInternalJiraComment(issueKey, evaluationString);
+      if (typeof tooltipCache !== 'undefined') {
+        tooltipCache.delete(issueKey);
+      }
+    }
+
+    buttons.forEach(b => b.classList.remove('active'));
+    clickedBtn.classList.add('active');
+
+    if (typeof showPageActionToast === 'function') {
+      showPageActionToast(`Внутрішній коментар збережено: ${statusLabel}`, 'success');
+    }
+  } catch (err) {
+    console.error('[Jira AI Helper] Помилка збереження оцінки ШІ:', err);
+    if (typeof showPageActionToast === 'function') {
+      showPageActionToast(err.message || 'Помилка збереження внутрішнього коментаря', 'error');
+    }
+  } finally {
+    buttons.forEach(b => {
+      b.disabled = false;
+      if (b.dataset.defaultText) b.innerText = b.dataset.defaultText;
+    });
+  }
 }
 
 function getTicketData() {
@@ -1014,17 +1127,7 @@ function fillJiraFields(data) {
     resolutionField.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  const existingComment = getDialogCommentText();
-  const existingEvaluation = existingComment.match(AI_EVALUATION_REGEX);
-  AI_EVALUATION_REGEX.lastIndex = 0;
-
-  let newComment = data.userComment || '';
-  if (existingEvaluation) {
-    const cleanEval = existingEvaluation[0].trim();
-    newComment = newComment.trim() ? newComment.trim() + '\n' + cleanEval : cleanEval;
-  }
-
-  setDialogCommentText(newComment);
+  setDialogCommentText(data.userComment || '');
 }
 
 function getCurrentOpenedIssueKey() {
