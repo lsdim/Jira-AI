@@ -14,44 +14,86 @@
   // Сесійний список закритих карток на поточній вкладці (як у модулі SLA)
   const sessionClosedReminders = new Set();
 
+  let uiIntervalId = null;
+  let loopIntervalId = null;
+
+  function isExtensionContextValid() {
+    return typeof chrome !== 'undefined' && Boolean(chrome.runtime?.id);
+  }
+
+  function stopIntervalsIfInvalid() {
+    if (isExtensionContextValid()) return false;
+    if (uiIntervalId) {
+      clearInterval(uiIntervalId);
+      uiIntervalId = null;
+    }
+    if (loopIntervalId) {
+      clearInterval(loopIntervalId);
+      loopIntervalId = null;
+    }
+    return true;
+  }
+
   // Завантаження налаштувань
   async function loadSettings() {
     return new Promise((resolve) => {
-      chrome.storage.local.get({
-        enableReminders: true,
-        reminders: {}
-      }, (items) => {
-        cachedSettings = items;
-        resolve(items);
-      });
+      if (!isExtensionContextValid()) {
+        resolve(cachedSettings);
+        return;
+      }
+      try {
+        chrome.storage.local.get({
+          enableReminders: true,
+          reminders: {}
+        }, (items) => {
+          if (!isExtensionContextValid()) {
+            resolve(cachedSettings);
+            return;
+          }
+          cachedSettings = items;
+          resolve(items);
+        });
+      } catch (_) {
+        resolve(cachedSettings);
+      }
     });
   }
 
   // Ініціалізація модуля
   async function initReminders() {
+    if (!isExtensionContextValid()) return;
     await loadSettings();
 
     // Завжди запускаємо інтервали
-    setInterval(checkAndInjectUI, 1000);
-    setInterval(checkRemindersLoop, 10000); // Перевіряємо кожні 10 секунд
+    uiIntervalId = setInterval(() => {
+      if (stopIntervalsIfInvalid()) return;
+      checkAndInjectUI();
+    }, 1000);
+    loopIntervalId = setInterval(() => {
+      if (stopIntervalsIfInvalid()) return;
+      checkRemindersLoop();
+    }, 10000); // Перевіряємо кожні 10 секунд
     checkRemindersLoop();
 
     // Слухаємо зміни в налаштуваннях у реальному часі для всіх вкладок
-    chrome.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName === 'local') {
-        if (changes.enableReminders) {
-          cachedSettings.enableReminders = changes.enableReminders.newValue;
-          console.log('[Jira AI Reminders] Статус модуля змінено:', cachedSettings.enableReminders);
-          checkAndInjectUI();
-          checkRemindersLoop();
+    if (isExtensionContextValid() && chrome.storage?.onChanged) {
+      chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (!isExtensionContextValid()) return;
+        if (areaName === 'local') {
+          if (changes.enableReminders) {
+            cachedSettings.enableReminders = changes.enableReminders.newValue;
+            console.log('[Jira AI Reminders] Статус модуля змінено:', cachedSettings.enableReminders);
+            checkAndInjectUI();
+            checkRemindersLoop();
+          }
+          if (changes.reminders) {
+            cachedSettings.reminders = changes.reminders.newValue || {};
+            updateRemindersTopBadge();
+            checkRemindersLoop(); // Миттєво синхронізуємо тоасти на всіх відкритих вкладках!
+          }
         }
-        if (changes.reminders) {
-          cachedSettings.reminders = changes.reminders.newValue || {};
-          updateRemindersTopBadge();
-          checkRemindersLoop(); // Миттєво синхронізуємо тоасти на всіх відкритих вкладках!
-        }
-      }
-    });
+      });
+    }
   }
 
   // Ін’єкція або оновлення кнопки нагадування біля opsbar-transitions_more

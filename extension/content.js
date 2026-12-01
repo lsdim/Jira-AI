@@ -49,8 +49,24 @@ function injectAIButtonIntoDialog() {
   footer.prepend(aiBtn);
 }
 
+function isExtensionContextValid() {
+  return typeof chrome !== 'undefined' && Boolean(chrome.runtime?.id);
+}
+
+function safeStorageGet(defaults, callback) {
+  if (!isExtensionContextValid()) return;
+  try {
+    chrome.storage.local.get(defaults, (items) => {
+      if (!isExtensionContextValid()) return;
+      callback(items);
+    });
+  } catch (_) {
+    // Контекст розширення інвалідовано після оновлення/перезавантаження
+  }
+}
+
 function injectComplexitySelector() {
-  chrome.storage.local.get({ enableComplexity: false }, (items) => {
+  safeStorageGet({ enableComplexity: false }, (items) => {
     if (!items.enableComplexity) {
       const existing = document.getElementById('ai-complexity-selector');
       if (existing) existing.remove();
@@ -270,7 +286,7 @@ async function syncAiEvaluationButtonState(container) {
 }
 
 function injectAiEvaluationSelector() {
-  chrome.storage.local.get({ enableAiEvaluation: false }, (items) => {
+  safeStorageGet({ enableAiEvaluation: false }, (items) => {
     if (!items.enableAiEvaluation) {
       const existing = document.getElementById('ai-evaluation-selector');
       if (existing) existing.remove();
@@ -1131,17 +1147,20 @@ function showPageActionToast(message, type = 'info') {
 let isBulkTakeBusy = false;
 let enableTakeInProgressBtnSetting = true;
 
-chrome.storage.local.get({ enableTakeInProgressBtn: true }, (items) => {
+safeStorageGet({ enableTakeInProgressBtn: true }, (items) => {
   enableTakeInProgressBtnSetting = items.enableTakeInProgressBtn !== false;
   injectTakeReporterIssuesButtons();
 });
 
-chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName === 'local' && changes.enableTakeInProgressBtn) {
-    enableTakeInProgressBtnSetting = changes.enableTakeInProgressBtn.newValue !== false;
-    injectTakeReporterIssuesButtons();
-  }
-});
+if (isExtensionContextValid() && chrome.storage?.onChanged) {
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (!isExtensionContextValid()) return;
+    if (areaName === 'local' && changes.enableTakeInProgressBtn) {
+      enableTakeInProgressBtnSetting = changes.enableTakeInProgressBtn.newValue !== false;
+      injectTakeReporterIssuesButtons();
+    }
+  });
+}
 
 function isSlaNotBreached(slaField) {
   if (!slaField) return false;
@@ -1608,11 +1627,15 @@ function injectTakeReporterIssuesButtons() {
 
 // --- Ініціалізація ---
 const observer = new MutationObserver(() => {
+  if (!isExtensionContextValid()) {
+    observer.disconnect();
+    return;
+  }
   injectAIButtonIntoDialog();
   injectComplexitySelector();
   injectAiEvaluationSelector();
   injectTakeReporterIssuesButtons();
-  chrome.storage.local.get({ enableIPHighlighting: true, enablePhoneHighlighting: true, enableBarcodeHighlighting: true, enableExtraHighlighting: true }, (items) => {
+  safeStorageGet({ enableIPHighlighting: true, enablePhoneHighlighting: true, enableBarcodeHighlighting: true, enableExtraHighlighting: true }, (items) => {
     if (items.enableIPHighlighting || items.enablePhoneHighlighting || items.enableBarcodeHighlighting || items.enableExtraHighlighting) processHighlights();
   });
 });
@@ -1624,7 +1647,7 @@ injectAiEvaluationSelector();
 injectTakeReporterIssuesButtons();
 
 // Перевіряємо налаштування перед запуском
-chrome.storage.local.get({ 
+safeStorageGet({ 
   enableQueueTooltip: true, 
   enableIPHighlighting: true, 
   enablePhoneHighlighting: true,
