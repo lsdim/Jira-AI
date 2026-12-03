@@ -1290,7 +1290,13 @@ function validateTicketServiceAndClosing() {
     blockerEl = document.createElement('div');
     blockerEl.id = 'jira-ai-dialog-service-blocker';
     blockerEl.className = 'jira-ai-dialog-service-blocker';
-    footer.parentNode.insertBefore(blockerEl, footer);
+    const dialogBody = dialogRoot?.querySelector('.form-body, .aui-dialog2-content, .jira-dialog-content');
+    if (dialogBody) {
+      dialogBody.prepend(blockerEl);
+    } else {
+      const footerContainer = footer.closest('.aui-dialog2-footer, .buttons-container, .form-footer') || footer;
+      footerContainer.parentNode.insertBefore(blockerEl, footerContainer);
+    }
   }
   if (blockerEl.innerText !== blockerText) {
     blockerEl.innerText = blockerText;

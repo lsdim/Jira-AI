@@ -1275,7 +1275,7 @@ body.theme-dark .ai-evaluation-btn:hover {
 }
 
 .jira-ai-dialog-service-blocker {
-  margin: 8px 16px 4px;
+  margin: 0 0 12px 0;
   padding: 8px 12px;
   background: #ffebe6;
   border: 1px solid #de350b;
@@ -1284,6 +1284,10 @@ body.theme-dark .ai-evaluation-btn:hover {
   font-size: 12px;
   font-weight: 600;
   line-height: 1.4;
+  box-sizing: border-box;
+  width: 100%;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .jira-ai-submit-blocked {
