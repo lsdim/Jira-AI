@@ -1252,6 +1252,61 @@ body.theme-dark .ai-evaluation-btn:hover {
   background: #3d3d3d;
 }
 
+/* --- Перевірка відповідності сервісу --- */
+.jira-ai-invalid-service {
+  background-color: #ffebe6 !important;
+  border: 2px solid #de350b !important;
+  border-radius: 4px !important;
+  padding: 2px 6px !important;
+  color: #bf2600 !important;
+  font-weight: 600 !important;
+}
+
+.jira-ai-service-warning {
+  margin-top: 6px;
+  padding: 6px 8px;
+  background: #ffebe6;
+  border: 1px solid #ff8f73;
+  border-radius: 4px;
+  color: #bf2600;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.jira-ai-dialog-service-blocker {
+  margin: 8px 16px 4px;
+  padding: 8px 12px;
+  background: #ffebe6;
+  border: 1px solid #de350b;
+  border-radius: 6px;
+  color: #bf2600;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.jira-ai-submit-blocked {
+  opacity: 0.45 !important;
+  cursor: not-allowed !important;
+}
+
+html[data-color-mode="dark"] .jira-ai-invalid-service,
+body.theme-dark .jira-ai-invalid-service {
+  background-color: rgba(222, 53, 11, 0.22) !important;
+  border-color: #ff7452 !important;
+  color: #ffbdad !important;
+}
+
+html[data-color-mode="dark"] .jira-ai-service-warning,
+body.theme-dark .jira-ai-service-warning,
+html[data-color-mode="dark"] .jira-ai-dialog-service-blocker,
+body.theme-dark .jira-ai-dialog-service-blocker {
+  background: rgba(222, 53, 11, 0.18);
+  border-color: #ff7452;
+  color: #ffbdad;
+}
+
 
 /* --- Секція відстеження SLA та сповіщень --- */
 

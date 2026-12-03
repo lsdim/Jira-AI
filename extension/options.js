@@ -39,7 +39,10 @@ document.getElementById('save').onclick = () => {
     enableSlaNotifications: document.getElementById('enableSlaNotifications').checked,
     slaThresholdMinutes: Number(document.getElementById('slaThresholdMinutes').value) || 30,
     enableSlaHighlighting: document.getElementById('enableSlaHighlighting').checked,
-    enableSlaTopBadge: document.getElementById('enableSlaTopBadge').checked
+    enableSlaTopBadge: document.getElementById('enableSlaTopBadge').checked,
+    // Налаштування перевірки сервісів
+    enableServiceValidation: document.getElementById('enableServiceValidation').checked,
+    allowedServices: document.getElementById('allowedServices').value
   };
 
   chrome.storage.local.set(settings, () => {
@@ -78,7 +81,10 @@ function loadOptions() {
     enableSlaNotifications: true,
     slaThresholdMinutes: 30,
     enableSlaHighlighting: true,
-    enableSlaTopBadge: true
+    enableSlaTopBadge: true,
+    // Значення за замовчуванням для перевірки сервісів
+    enableServiceValidation: true,
+    allowedServices: null
   }, (items) => {
     document.getElementById('apiKey').value = items.geminiApiKey;
     document.getElementById('prompt').value = items.userPrompt || window.DEFAULT_PROMPT || '';
@@ -110,6 +116,14 @@ function loadOptions() {
     document.getElementById('enableSlaHighlighting').checked = items.enableSlaHighlighting !== false;
     document.getElementById('enableSlaTopBadge').checked = items.enableSlaTopBadge !== false;
 
+    // Поля перевірки сервісів
+    document.getElementById('enableServiceValidation').checked = items.enableServiceValidation !== false;
+    const defaultServicesText = (window.DEFAULT_ALLOWED_SERVICES || []).join('\n');
+    document.getElementById('allowedServices').value = typeof items.allowedServices === 'string'
+      ? items.allowedServices
+      : defaultServicesText;
+    toggleServiceFields(items.enableServiceValidation !== false);
+
     // Оновлюємо активність полів при завантаженні
     toggleSlaFields(items.enableSlaTracking);
   });
@@ -140,6 +154,26 @@ function toggleSlaFields(enabled) {
 // Слухач для головного перемикача SLA
 document.getElementById('enableSlaTracking').addEventListener('change', (e) => {
   toggleSlaFields(e.target.checked);
+});
+
+function toggleServiceFields(enabled) {
+  ['allowedServices', 'resetServicesBtn'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = !enabled;
+  });
+  const container = document.getElementById('allowedServices')?.closest('.field-group');
+  if (container) {
+    container.style.opacity = enabled ? '1' : '0.5';
+    container.style.pointerEvents = enabled ? 'auto' : 'none';
+  }
+}
+
+document.getElementById('enableServiceValidation').addEventListener('change', (e) => {
+  toggleServiceFields(e.target.checked);
+});
+
+document.getElementById('resetServicesBtn').addEventListener('click', () => {
+  document.getElementById('allowedServices').value = (window.DEFAULT_ALLOWED_SERVICES || []).join('\n');
 });
 
 document.addEventListener('DOMContentLoaded', loadOptions);

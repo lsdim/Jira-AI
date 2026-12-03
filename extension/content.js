@@ -1146,18 +1146,186 @@ function showPageActionToast(message, type = 'info') {
 
 let isBulkTakeBusy = false;
 let enableTakeInProgressBtnSetting = true;
+let serviceValidationSettings = {
+  enableServiceValidation: true,
+  allowedServices: Array.isArray(window.DEFAULT_ALLOWED_SERVICES) ? window.DEFAULT_ALLOWED_SERVICES : []
+};
 
-safeStorageGet({ enableTakeInProgressBtn: true }, (items) => {
+function parseAllowedServicesList(rawValue) {
+  if (Array.isArray(rawValue)) {
+    return rawValue.map(s => String(s).trim()).filter(Boolean);
+  }
+  if (typeof rawValue === 'string') {
+    return rawValue.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  }
+  return Array.isArray(window.DEFAULT_ALLOWED_SERVICES) ? window.DEFAULT_ALLOWED_SERVICES : [];
+}
+
+function normalizeServiceText(text) {
+  return (text || '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function getTicketServiceValidationState() {
+  if (!serviceValidationSettings.enableServiceValidation) {
+    return { hasField: false, isValid: true, rawService: '' };
+  }
+
+  const serviceEl = document.querySelector(JIRA_CONFIG.selectors.service);
+  if (!serviceEl) {
+    return { hasField: false, isValid: true, rawService: '' };
+  }
+
+  const rawService = serviceEl.innerText.replace(/\s+/g, ' ').trim();
+  const serviceItems = serviceEl.innerText
+    .split(/\r?\n+/)
+    .map(s => normalizeServiceText(s))
+    .filter(Boolean);
+
+  if (serviceItems.length === 0) {
+    return { hasField: true, isValid: false, rawService: '', serviceEl };
+  }
+
+  const allowedSet = new Set(serviceValidationSettings.allowedServices.map(normalizeServiceText));
+  const isValid = serviceItems.every(item => allowedSet.has(item));
+
+  return { hasField: true, isValid, rawService, serviceEl };
+}
+
+function isClosingTransitionDialog(dialogRoot) {
+  if (!dialogRoot) return false;
+  if (
+    dialogRoot.querySelector(JIRA_CONFIG.selectors.dialogResolution) ||
+    dialogRoot.querySelector(JIRA_CONFIG.selectors.dialogExecutedWorks)
+  ) {
+    return true;
+  }
+
+  const headingText = dialogRoot.querySelector('.jira-dialog-heading, .aui-dialog2-header-main')?.innerText || '';
+  const submitBtn = dialogRoot.querySelector('#issue-workflow-transition-submit, button[type="submit"], input[type="submit"]');
+  const submitText = submitBtn ? (submitBtn.value || submitBtn.innerText || '') : '';
+  return /(опрацьован|закрит|вирішен|resolve|close)/i.test(`${headingText} ${submitText}`);
+}
+
+function unblockDialogClosing(dialogRoot) {
+  const existingBlocker = document.getElementById('jira-ai-dialog-service-blocker');
+  if (existingBlocker) existingBlocker.remove();
+
+  if (!dialogRoot) return;
+  const blockedBtns = dialogRoot.querySelectorAll('[data-ai-service-blocked="1"]');
+  blockedBtns.forEach(btn => {
+    btn.disabled = false;
+    btn.classList.remove('jira-ai-submit-blocked');
+    if (btn.dataset.aiOriginalTitle !== undefined) {
+      btn.title = btn.dataset.aiOriginalTitle;
+      delete btn.dataset.aiOriginalTitle;
+    } else {
+      btn.removeAttribute('title');
+    }
+    delete btn.dataset.aiServiceBlocked;
+  });
+}
+
+function validateTicketServiceAndClosing() {
+  const state = getTicketServiceValidationState();
+
+  if (!state.hasField || state.isValid) {
+    if (state.serviceEl) {
+      state.serviceEl.classList.remove('jira-ai-invalid-service');
+    } else {
+      document.querySelectorAll('.jira-ai-invalid-service').forEach(el => el.classList.remove('jira-ai-invalid-service'));
+    }
+    const existingWarn = document.getElementById('jira-ai-service-warning');
+    if (existingWarn) existingWarn.remove();
+
+    const footer = document.querySelector(JIRA_CONFIG.selectors.dialogFooter);
+    const dialogRoot = footer?.closest('.jira-dialog, .aui-dialog2, #issue-workflow-transition') || footer?.parentElement;
+    unblockDialogClosing(dialogRoot);
+    return;
+  }
+
+  // Підсвічуємо невалідний сервіс на сторінці заявки
+  state.serviceEl.classList.add('jira-ai-invalid-service');
+  let warnEl = document.getElementById('jira-ai-service-warning');
+  if (!warnEl) {
+    warnEl = document.createElement('div');
+    warnEl.id = 'jira-ai-service-warning';
+    warnEl.className = 'jira-ai-service-warning';
+    warnEl.innerText = '⚠️ Сервіс не відповідає переліку. Змініть сервіс або поверніть заявку на 1-шу лінію (закриття заблоковано).';
+    state.serviceEl.insertAdjacentElement('afterend', warnEl);
+  }
+
+  // Перевіряємо відкритий діалог закриття заявки
+  const footer = document.querySelector(JIRA_CONFIG.selectors.dialogFooter);
+  if (!footer) return;
+  const dialogRoot = footer.closest('.jira-dialog, .aui-dialog2, #issue-workflow-transition') || footer.parentElement;
+  if (!isClosingTransitionDialog(dialogRoot)) {
+    unblockDialogClosing(dialogRoot);
+    return;
+  }
+
+  const submitBtn = footer.querySelector('#issue-workflow-transition-submit, button[type="submit"], input[type="submit"]');
+  if (submitBtn && submitBtn.dataset.aiServiceBlocked !== '1') {
+    submitBtn.dataset.aiOriginalTitle = submitBtn.title || '';
+    submitBtn.dataset.aiServiceBlocked = '1';
+    submitBtn.disabled = true;
+    submitBtn.classList.add('jira-ai-submit-blocked');
+    submitBtn.title = 'Закриття заблоковано: сервіс не відповідає переліку';
+  }
+
+  const form = dialogRoot?.querySelector('form#issue-workflow-transition, form');
+  if (form && form.dataset.aiServiceSubmitGuarded !== '1') {
+    form.dataset.aiServiceSubmitGuarded = '1';
+    form.addEventListener('submit', (e) => {
+      const latest = getTicketServiceValidationState();
+      if (latest.hasField && !latest.isValid && isClosingTransitionDialog(dialogRoot)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+  }
+
+  let blockerEl = document.getElementById('jira-ai-dialog-service-blocker');
+  const blockerText = `⛔ Закриття заблоковано! Сервіс «${state.rawService || 'не вказано'}» не входить до переліку доступних. Змініть сервіс або поверніть заявку на 1-шу лінію.`;
+  if (!blockerEl) {
+    blockerEl = document.createElement('div');
+    blockerEl.id = 'jira-ai-dialog-service-blocker';
+    blockerEl.className = 'jira-ai-dialog-service-blocker';
+    footer.parentNode.insertBefore(blockerEl, footer);
+  }
+  if (blockerEl.innerText !== blockerText) {
+    blockerEl.innerText = blockerText;
+  }
+}
+
+safeStorageGet({
+  enableTakeInProgressBtn: true,
+  enableServiceValidation: true,
+  allowedServices: null
+}, (items) => {
   enableTakeInProgressBtnSetting = items.enableTakeInProgressBtn !== false;
+  serviceValidationSettings = {
+    enableServiceValidation: items.enableServiceValidation !== false,
+    allowedServices: parseAllowedServicesList(items.allowedServices)
+  };
   injectTakeReporterIssuesButtons();
+  validateTicketServiceAndClosing();
 });
 
 if (isExtensionContextValid() && chrome.storage?.onChanged) {
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (!isExtensionContextValid()) return;
-    if (areaName === 'local' && changes.enableTakeInProgressBtn) {
+    if (!isExtensionContextValid() || areaName !== 'local') return;
+    if (changes.enableTakeInProgressBtn) {
       enableTakeInProgressBtnSetting = changes.enableTakeInProgressBtn.newValue !== false;
       injectTakeReporterIssuesButtons();
+    }
+    if (changes.enableServiceValidation || changes.allowedServices) {
+      if (changes.enableServiceValidation) {
+        serviceValidationSettings.enableServiceValidation = changes.enableServiceValidation.newValue !== false;
+      }
+      if (changes.allowedServices) {
+        serviceValidationSettings.allowedServices = parseAllowedServicesList(changes.allowedServices.newValue);
+      }
+      validateTicketServiceAndClosing();
     }
   });
 }
@@ -1635,6 +1803,7 @@ const observer = new MutationObserver(() => {
   injectComplexitySelector();
   injectAiEvaluationSelector();
   injectTakeReporterIssuesButtons();
+  validateTicketServiceAndClosing();
   safeStorageGet({ enableIPHighlighting: true, enablePhoneHighlighting: true, enableBarcodeHighlighting: true, enableExtraHighlighting: true }, (items) => {
     if (items.enableIPHighlighting || items.enablePhoneHighlighting || items.enableBarcodeHighlighting || items.enableExtraHighlighting) processHighlights();
   });
@@ -1645,6 +1814,7 @@ injectAIButtonIntoDialog();
 injectComplexitySelector();
 injectAiEvaluationSelector();
 injectTakeReporterIssuesButtons();
+validateTicketServiceAndClosing();
 
 // Перевіряємо налаштування перед запуском
 safeStorageGet({ 

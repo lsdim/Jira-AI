@@ -131,6 +131,7 @@
       <button class="tab-btn active" data-tab="ai">AI</button>
       <button class="tab-btn" data-tab="sheets">Таблиці</button>
       <button class="tab-btn" data-tab="sla">⏱️ SLA</button>
+      <button class="tab-btn" data-tab="services">Сервіси</button>
       <button class="tab-btn" data-tab="general">Загальні</button>
     </div>
 
@@ -279,6 +280,27 @@
       <p style="font-size: 11px; color: #6b778c; margin-top: -4px;">
         Показує іконку та кількість SLA заявок у верхній панелі меню Jira біля кнопки Create.
       </p>
+    </div>
+
+    <!-- Services Tab -->
+    <div id="services" class="tab-content">
+      <div class="switch-wrapper" style="border-bottom: 1px solid #ebecf0; margin-bottom: 12px; padding-bottom: 12px;">
+        <label style="margin-bottom: 0; font-weight: bold; color: #0052cc;">Перевірка відповідності сервісу</label>
+        <label class="switch">
+          <input type="checkbox" id="enableServiceValidation">
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="field-group">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+          <label for="allowedServices" style="margin-bottom: 0;">Перелік доступних сервісів:</label>
+          <button type="button" id="resetServicesBtn" style="font-size: 11px; padding: 3px 8px; border: 1px solid #dfe1e6; border-radius: 4px; background: #f4f5f7; color: #172b4d; cursor: pointer;">Скинути до стандартних</button>
+        </div>
+        <textarea id="allowedServices" style="height: 230px; font-size: 12px; line-height: 1.45;" placeholder="Кожен доступний сервіс з нового рядка..."></textarea>
+        <div style="font-size: 11px; color: #6b778c; margin-top: 6px; line-height: 1.4;">
+          Вказуйте по одному сервісу на рядок. Якщо сервіс заявки відсутній у списку, поле буде підсвічене, а закриття заявки — заблоковане (користувач зможе змінити сервіс або повернути заявку на 1-шу лінію).
+        </div>
+      </div>
     </div>
 
     <!-- General Tab -->
