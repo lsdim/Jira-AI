@@ -83,7 +83,7 @@ function loadOptions() {
     enableSlaHighlighting: true,
     enableSlaTopBadge: true,
     // Значення за замовчуванням для перевірки сервісів
-    enableServiceValidation: true,
+    enableServiceValidation: false,
     allowedServices: null
   }, (items) => {
     document.getElementById('apiKey').value = items.geminiApiKey;
@@ -117,12 +117,12 @@ function loadOptions() {
     document.getElementById('enableSlaTopBadge').checked = items.enableSlaTopBadge !== false;
 
     // Поля перевірки сервісів
-    document.getElementById('enableServiceValidation').checked = items.enableServiceValidation !== false;
+    document.getElementById('enableServiceValidation').checked = Boolean(items.enableServiceValidation);
     const defaultServicesText = (window.DEFAULT_ALLOWED_SERVICES || []).join('\n');
     document.getElementById('allowedServices').value = typeof items.allowedServices === 'string'
       ? items.allowedServices
       : defaultServicesText;
-    toggleServiceFields(items.enableServiceValidation !== false);
+    toggleServiceFields(Boolean(items.enableServiceValidation));
 
     // Оновлюємо активність полів при завантаженні
     toggleSlaFields(items.enableSlaTracking);

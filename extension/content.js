@@ -1147,7 +1147,7 @@ function showPageActionToast(message, type = 'info') {
 let isBulkTakeBusy = false;
 let enableTakeInProgressBtnSetting = true;
 let serviceValidationSettings = {
-  enableServiceValidation: true,
+  enableServiceValidation: false,
   allowedServices: Array.isArray(window.DEFAULT_ALLOWED_SERVICES) ? window.DEFAULT_ALLOWED_SERVICES : []
 };
 
@@ -1305,12 +1305,12 @@ function validateTicketServiceAndClosing() {
 
 safeStorageGet({
   enableTakeInProgressBtn: true,
-  enableServiceValidation: true,
+  enableServiceValidation: false,
   allowedServices: null
 }, (items) => {
   enableTakeInProgressBtnSetting = items.enableTakeInProgressBtn !== false;
   serviceValidationSettings = {
-    enableServiceValidation: items.enableServiceValidation !== false,
+    enableServiceValidation: Boolean(items.enableServiceValidation),
     allowedServices: parseAllowedServicesList(items.allowedServices)
   };
   injectTakeReporterIssuesButtons();
@@ -1326,7 +1326,7 @@ if (isExtensionContextValid() && chrome.storage?.onChanged) {
     }
     if (changes.enableServiceValidation || changes.allowedServices) {
       if (changes.enableServiceValidation) {
-        serviceValidationSettings.enableServiceValidation = changes.enableServiceValidation.newValue !== false;
+        serviceValidationSettings.enableServiceValidation = Boolean(changes.enableServiceValidation.newValue);
       }
       if (changes.allowedServices) {
         serviceValidationSettings.allowedServices = parseAllowedServicesList(changes.allowedServices.newValue);
