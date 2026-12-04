@@ -1811,8 +1811,8 @@ const observer = new MutationObserver(() => {
   injectAiEvaluationSelector();
   injectTakeReporterIssuesButtons();
   validateTicketServiceAndClosing();
-  safeStorageGet({ enableIPHighlighting: true, enablePhoneHighlighting: true, enableBarcodeHighlighting: true, enableExtraHighlighting: true }, (items) => {
-    if (items.enableIPHighlighting || items.enablePhoneHighlighting || items.enableBarcodeHighlighting || items.enableExtraHighlighting) processHighlights();
+  safeStorageGet({ enableIPHighlighting: true, enablePhoneHighlighting: true, enableBarcodeHighlighting: true, enableExtraHighlighting: true, enablePCHighlighting: true }, (items) => {
+    if (items.enableIPHighlighting || items.enablePhoneHighlighting || items.enableBarcodeHighlighting || items.enableExtraHighlighting || items.enablePCHighlighting) processHighlights();
   });
 });
 
@@ -1830,12 +1830,13 @@ safeStorageGet({
   enablePhoneHighlighting: true,
   enableBarcodeHighlighting: true,
   enableExtraHighlighting: true,
+  enablePCHighlighting: true,
   enableAttachmentFiltering: true
 }, (items) => {
   if (items.enableQueueTooltip) {
     initQueueEnhancements();
   }
-  if (items.enableIPHighlighting || items.enablePhoneHighlighting || items.enableBarcodeHighlighting || items.enableExtraHighlighting) {
+  if (items.enableIPHighlighting || items.enablePhoneHighlighting || items.enableBarcodeHighlighting || items.enableExtraHighlighting || items.enablePCHighlighting) {
     processHighlights();
   }
   if (items.enableAttachmentFiltering) {

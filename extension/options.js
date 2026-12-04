@@ -21,6 +21,7 @@ document.getElementById('save').onclick = () => {
     enablePhoneHighlighting: document.getElementById('enablePhoneHighlighting').checked,
     enableBarcodeHighlighting: document.getElementById('enableBarcodeHighlighting').checked,
     enableExtraHighlighting: document.getElementById('enableExtraHighlighting').checked,
+    enablePCHighlighting: document.getElementById('enablePCHighlighting').checked,
     enableAttachmentFiltering: document.getElementById('enableAttachmentFiltering').checked,
     enableCalling: document.getElementById('enableCalling').checked,
     callPrefix: document.getElementById('callPrefix').value,
@@ -64,6 +65,7 @@ function loadOptions() {
     enablePhoneHighlighting: true,
     enableBarcodeHighlighting: true,
     enableExtraHighlighting: true,
+    enablePCHighlighting: true,
     enableAttachmentFiltering: true, // За замовчуванням увімкнено
     enableCalling: false,
     callPrefix: 'callto:',
@@ -98,6 +100,7 @@ function loadOptions() {
     document.getElementById('enablePhoneHighlighting').checked = items.enablePhoneHighlighting;
     document.getElementById('enableBarcodeHighlighting').checked = items.enableBarcodeHighlighting;
     document.getElementById('enableExtraHighlighting').checked = items.enableExtraHighlighting;
+    document.getElementById('enablePCHighlighting').checked = items.enablePCHighlighting;
     document.getElementById('enableAttachmentFiltering').checked = items.enableAttachmentFiltering;
     document.getElementById('enableCalling').checked = items.enableCalling;
     document.getElementById('callPrefix').value = items.callPrefix;

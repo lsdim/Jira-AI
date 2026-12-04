@@ -7,6 +7,8 @@ const PHONE_REGEX = /(?<![a-zA-Z0-9])(?:\+?38\s?)?0[3-9]\d[\s\-]?\d{3}[\s\-]?\d{
 // Регулярка для штрихкодів (13 цифр, R+12 цифр або міжнародний XX123456789YY)
 const BARCODE_REGEX = /(?<![a-zA-Z0-9])(?:\d{13}|R\d{12}|[A-Z]{2}\d{9}[A-Z]{2})(?![a-zA-Z0-9])/g;
 const LOGIN_REGEX = /(?:Користувач:|User:)\s*([a-zA-Z]+(?:\d*)?-[a-zA-Z]+)/i;
+// Регулярка для імені ПК у форматі dd-ddddd-dddddd (без домену)
+const PC_NAME_REGEX = /(?<![a-zA-Z0-9-])\b\d{2}-\d{5}-\d{6}\b(?![a-zA-Z0-9-])/g;
 
 // Універсальна функція підсвітки
 function processHighlights() {
@@ -15,10 +17,11 @@ function processHighlights() {
     enablePhoneHighlighting: true,
     enableBarcodeHighlighting: true,
     enableExtraHighlighting: true,
+    enablePCHighlighting: true,
     enableCalling: false,
     callPrefix: 'callto:'
   }, (items) => {
-    const { enableIPHighlighting, enablePhoneHighlighting, enableBarcodeHighlighting, enableExtraHighlighting, enableCalling, callPrefix } = items;
+    const { enableIPHighlighting, enablePhoneHighlighting, enableBarcodeHighlighting, enableExtraHighlighting, enablePCHighlighting, enableCalling, callPrefix } = items;
     if (!Object.values(items).some(val => val === true)) return;
 
     const selectors = [
@@ -63,7 +66,8 @@ function processHighlights() {
         [
           { regex: IP_REGEX, enabled: enableIPHighlighting, className: 'ai-ip-highlight', title: 'Копіювати IP', itemType: 'ip' },
           { regex: PHONE_REGEX, enabled: enablePhoneHighlighting, className: 'ai-phone-highlight', title: 'Копіювати телефон', itemType: 'phone' },
-          { regex: BARCODE_REGEX, enabled: enableBarcodeHighlighting, className: 'ai-barcode-highlight', title: 'Копіювати ШК', itemType: 'barcode' }
+          { regex: BARCODE_REGEX, enabled: enableBarcodeHighlighting, className: 'ai-barcode-highlight', title: 'Копіювати ШК', itemType: 'barcode' },
+          { regex: PC_NAME_REGEX, enabled: enablePCHighlighting, className: 'ai-text-highlight', title: "Копіювати ім'я ПК", itemType: 'pc' }
         ].forEach(({ regex, enabled, className, title, itemType }) => {
           if (enabled && (type === 'all' || type === itemType)) {
             regex.lastIndex = 0;
