@@ -149,7 +149,7 @@ function setTicketComplexity(level) {
   worksField.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-const AI_EVALUATION_EXACT_REGEX = /^\s*\[Оцінка ШІ:\s*(Справився|Не справився)\]\s*$/;
+const AI_EVALUATION_EXACT_REGEX = /^\s*\[?Оцінка ШІ:\s*(Справився|Не справився|Суть - справився, Чому передано - не справився)\]?\s*$/;
 
 function getDialogCommentElements() {
   const commentIframe = document.querySelector('iframe[id^="mce_"][id$="_ifr"]');
@@ -308,6 +308,7 @@ function injectAiEvaluationSelector() {
 
     const options = [
       { status: 'success', text: '👍 Справився', value: 'Справився', title: 'ШІ справився з роботою' },
+      { status: 'partial', text: '⚖️ 50/50', value: 'Суть - справився, Чому передано - не справився', title: 'Суть - справився, Чому передано - не справився' },
       { status: 'fail', text: '👎 Не справився', value: 'Не справився', title: 'ШІ не справився з роботою' }
     ];
 

@@ -1227,6 +1227,12 @@ body.theme-dark .ai-complexity-btn:hover {
   color: white;
 }
 
+.ai-evaluation-btn[data-status="partial"].active {
+  background: #ff991f;
+  border-color: #ff991f;
+  color: #172b4d;
+}
+
 /* Темна тема для оцінки ШІ */
 html[data-color-mode="dark"] .ai-evaluation-container,
 body.theme-dark .ai-evaluation-container {
