@@ -2,8 +2,8 @@
 
 // Регулярні вирази
 const IP_REGEX = /(?<![a-zA-Z0-9])\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b/g;
-// Регулярка для телефонів (UA: 050..., 380..., +380..., 044...)
-const PHONE_REGEX = /(?<![a-zA-Z0-9])(?:\+?38\s?)?0[3-9]\d[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}\b/g;
+// Регулярка для телефонів (UA: 050..., 380..., +380..., +38 (068)..., (068)..., 044...)
+const PHONE_REGEX = /(?<![a-zA-Z0-9])(?:\+?38\s?)?(?:\(\s*0[3-9]\d\s*\)|0[3-9]\d)[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}\b/g;
 // Регулярка для штрихкодів (13 цифр, R+12 цифр або міжнародний XX123456789YY)
 const BARCODE_REGEX = /(?<![a-zA-Z0-9])(?:\d{13}|R\d{12}|[A-Z]{2}\d{9}[A-Z]{2})(?![a-zA-Z0-9])/g;
 const LOGIN_REGEX = /(?:Користувач:|User:)\s*([a-zA-Z]+(?:\d*)?-[a-zA-Z]+)/i;
@@ -74,7 +74,7 @@ function processHighlights() {
             if (regex.test(newHtml)) {
               newHtml = newHtml.replace(regex, match => {
                 const callBtn = (itemType === 'phone' && enableCalling)
-                  ? `<a href="${callPrefix}${match.replace(/\s|-/g, '')}" class="ai-call-btn" title="Подзвонити">📞</a>`
+                  ? `<a href="${callPrefix}${match.replace(/[\s()-]/g, '')}" class="ai-call-btn" title="Подзвонити">📞</a>`
                   : '';
                 return `<span class="${className}" title="${title}">${match}</span>${callBtn}`;
               });
