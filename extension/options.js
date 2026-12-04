@@ -55,6 +55,11 @@ document.getElementById('save').onclick = () => {
 
 // Завантаження налаштувань
 function loadOptions() {
+  const versionEl = document.getElementById('extVersion');
+  if (versionEl && chrome?.runtime?.getManifest) {
+    versionEl.textContent = `v${chrome.runtime.getManifest().version}`;
+  }
+
   chrome.storage.local.get({
     geminiApiKey: '',
     userPrompt: '',
