@@ -1,7 +1,6 @@
 // background.js
 
 const ALARM_NAME = 'refreshSheetsCache';
-const DEFAULT_SERVICES_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOmFvLUZknnOP4hp1gHpmOL87tSSjF0YCJL9UOz5kwzwsaLmopP_1_J0384IzqzFEa5gNqiG2xh2Jb/pub?gid=194448043&single=true&output=csv';
 
 // Ініціалізація при встановленні
 chrome.runtime.onInstalled.addListener(() => {
@@ -130,8 +129,16 @@ function buildCsvUrl(rawUrl) {
 
 // Оновлення кешу доступних сервісів із Google Таблиці
 async function updateServicesCache() {
-  const storage = await chrome.storage.local.get({ servicesCsvUrl: DEFAULT_SERVICES_CSV_URL });
-  const targetUrl = (storage.servicesCsvUrl || DEFAULT_SERVICES_CSV_URL).trim();
+  const storage = await chrome.storage.local.get({ servicesCsvUrl: '' });
+  const targetUrl = (storage.servicesCsvUrl || '').trim();
+  if (!targetUrl) {
+    await chrome.storage.local.set({
+      cachedAllowedServices: [],
+      lastServicesCacheUpdate: 0,
+      servicesCacheError: ''
+    });
+    return { ok: false, error: 'Не вказано посилання на Google Таблицю сервісів' };
+  }
   const csvUrl = buildCsvUrl(targetUrl);
   if (!csvUrl) return { ok: false, error: 'Некоректний URL таблиці сервісів' };
 

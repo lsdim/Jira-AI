@@ -150,38 +150,8 @@ const CHANGELOG = {
   }
 };
 
-const DEFAULT_SERVICES_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOmFvLUZknnOP4hp1gHpmOL87tSSjF0YCJL9UOz5kwzwsaLmopP_1_J0384IzqzFEa5gNqiG2xh2Jb/pub?gid=194448043&single=true&output=csv';
-
-const DEFAULT_ALLOWED_SERVICES = [
-  'AD Розблокування облікового запису',
-  'BePost Перевстановлення 3в1\\ноутбука\\USOA',
-  'BePost Налаштування',
-  'BePost Налаштування користувача',
-  'BePost проблеми в роботі',
-  'BePost Проблеми з входом',
-  'BePost Проблеми з закриттям зміни',
-  'АРМВЗ налаштування',
-  'АРМВЗ проблеми в роботі послуг',
-  'АРМВЗ проблеми відкриття дня',
-  'АРМВЗ проблеми закриття дня',
-  'Доступ до інших систем',
-  'Інше',
-  'Налаштування QR',
-  'НовийФронт налаштування',
-  'НовийФронт проблеми в роботі послуг',
-  'НовийФронт проблеми відкриття дня',
-  'НовийФронт проблеми закриття дня',
-  'Проблеми в роботі ТЗД',
-  'Проблеми в роботі УСЦ',
-  'Проблеми з поштовим відправленням УСЦ',
-  'Сертифікат Е-каси',
-  'Технологи УСЦ'
-];
-
 // Експортуємо для використання в інших скриптах (через window у content script)
 if (typeof window !== 'undefined') {
   window.DEFAULT_PROMPT = DEFAULT_PROMPT;
   window.CHANGELOG = CHANGELOG;
-  window.DEFAULT_SERVICES_CSV_URL = DEFAULT_SERVICES_CSV_URL;
-  window.DEFAULT_ALLOWED_SERVICES = DEFAULT_ALLOWED_SERVICES;
 }

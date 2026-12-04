@@ -42,7 +42,7 @@ document.getElementById('save').onclick = () => {
     enableSlaTopBadge: document.getElementById('enableSlaTopBadge').checked,
     // Налаштування перевірки сервісів
     enableServiceValidation: document.getElementById('enableServiceValidation').checked,
-    servicesCsvUrl: document.getElementById('servicesCsvUrl').value.trim() || window.DEFAULT_SERVICES_CSV_URL || ''
+    servicesCsvUrl: document.getElementById('servicesCsvUrl').value.trim()
   };
 
   chrome.storage.local.set(settings, () => {
@@ -84,7 +84,7 @@ function loadOptions() {
     enableSlaTopBadge: true,
     // Значення за замовчуванням для перевірки сервісів
     enableServiceValidation: false,
-    servicesCsvUrl: window.DEFAULT_SERVICES_CSV_URL || '',
+    servicesCsvUrl: '',
     cachedAllowedServices: null,
     lastServicesCacheUpdate: 0,
     servicesCacheError: ''
@@ -121,11 +121,11 @@ function loadOptions() {
 
     // Поля перевірки сервісів
     document.getElementById('enableServiceValidation').checked = Boolean(items.enableServiceValidation);
-    document.getElementById('servicesCsvUrl').value = items.servicesCsvUrl || window.DEFAULT_SERVICES_CSV_URL || '';
+    document.getElementById('servicesCsvUrl').value = items.servicesCsvUrl || '';
     renderServicesCacheInfo(items.cachedAllowedServices, items.lastServicesCacheUpdate, items.servicesCacheError);
     toggleServiceFields(Boolean(items.enableServiceValidation));
 
-    if (!Array.isArray(items.cachedAllowedServices) || items.cachedAllowedServices.length === 0) {
+    if (items.servicesCsvUrl && (!Array.isArray(items.cachedAllowedServices) || items.cachedAllowedServices.length === 0)) {
       refreshServicesCacheFromUI();
     }
 
@@ -163,7 +163,7 @@ document.getElementById('enableSlaTracking').addEventListener('change', (e) => {
 
 function renderServicesCacheInfo(cachedServices, lastUpdate, cacheError) {
   const hasCache = Array.isArray(cachedServices) && cachedServices.length > 0;
-  const listToDisplay = hasCache ? cachedServices : (window.DEFAULT_ALLOWED_SERVICES || []);
+  const listToDisplay = hasCache ? cachedServices : [];
   document.getElementById('allowedServices').value = listToDisplay.join('\n');
 
   const statusEl = document.getElementById('servicesCacheStatus');
@@ -171,21 +171,23 @@ function renderServicesCacheInfo(cachedServices, lastUpdate, cacheError) {
 
   if (cacheError) {
     statusEl.style.color = '#bf2600';
-    statusEl.textContent = `⚠️ Помилка оновлення: ${cacheError} (використовується ${hasCache ? 'кеш' : 'резервний список'}: ${listToDisplay.length})`;
+    statusEl.textContent = hasCache
+      ? `⚠️ Помилка оновлення: ${cacheError} (використовується кеш: ${listToDisplay.length})`
+      : `⚠️ Помилка оновлення: ${cacheError}`;
   } else if (hasCache && lastUpdate) {
     statusEl.style.color = '#006644';
     const dt = new Date(lastUpdate).toLocaleString('uk-UA');
     statusEl.textContent = `✅ Завантажено сервісів: ${cachedServices.length} • Оновлено: ${dt}`;
   } else {
     statusEl.style.color = '#6b778c';
-    statusEl.textContent = `Використовується резервний список (${listToDisplay.length}). Оновіть кеш для завантаження з таблиці.`;
+    statusEl.textContent = 'Перелік сервісів не завантажено. Вкажіть посилання на Google Таблицю та оновіть кеш.';
   }
 }
 
 function refreshServicesCacheFromUI() {
   const refreshBtn = document.getElementById('refreshServicesBtn');
   const statusEl = document.getElementById('servicesCacheStatus');
-  const urlVal = document.getElementById('servicesCsvUrl').value.trim() || window.DEFAULT_SERVICES_CSV_URL || '';
+  const urlVal = document.getElementById('servicesCsvUrl').value.trim();
 
   if (refreshBtn) {
     refreshBtn.disabled = true;
@@ -233,7 +235,7 @@ document.getElementById('enableServiceValidation').addEventListener('change', (e
 });
 
 document.getElementById('resetServicesBtn').addEventListener('click', () => {
-  document.getElementById('servicesCsvUrl').value = window.DEFAULT_SERVICES_CSV_URL || '';
+  document.getElementById('servicesCsvUrl').value = '';
 });
 
 document.getElementById('refreshServicesBtn').addEventListener('click', () => {

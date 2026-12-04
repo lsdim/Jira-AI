@@ -1148,7 +1148,7 @@ let isBulkTakeBusy = false;
 let enableTakeInProgressBtnSetting = true;
 let serviceValidationSettings = {
   enableServiceValidation: false,
-  allowedServices: Array.isArray(window.DEFAULT_ALLOWED_SERVICES) ? window.DEFAULT_ALLOWED_SERVICES : []
+  allowedServices: []
 };
 
 function parseAllowedServicesList(rawValue) {
@@ -1158,7 +1158,7 @@ function parseAllowedServicesList(rawValue) {
   if (typeof rawValue === 'string') {
     return rawValue.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   }
-  return Array.isArray(window.DEFAULT_ALLOWED_SERVICES) ? window.DEFAULT_ALLOWED_SERVICES : [];
+  return [];
 }
 
 function normalizeServiceText(text) {
