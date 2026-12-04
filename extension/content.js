@@ -1306,12 +1306,12 @@ function validateTicketServiceAndClosing() {
 safeStorageGet({
   enableTakeInProgressBtn: true,
   enableServiceValidation: false,
-  allowedServices: null
+  cachedAllowedServices: null
 }, (items) => {
   enableTakeInProgressBtnSetting = items.enableTakeInProgressBtn !== false;
   serviceValidationSettings = {
     enableServiceValidation: Boolean(items.enableServiceValidation),
-    allowedServices: parseAllowedServicesList(items.allowedServices)
+    allowedServices: parseAllowedServicesList(items.cachedAllowedServices)
   };
   injectTakeReporterIssuesButtons();
   validateTicketServiceAndClosing();
@@ -1324,12 +1324,12 @@ if (isExtensionContextValid() && chrome.storage?.onChanged) {
       enableTakeInProgressBtnSetting = changes.enableTakeInProgressBtn.newValue !== false;
       injectTakeReporterIssuesButtons();
     }
-    if (changes.enableServiceValidation || changes.allowedServices) {
+    if (changes.enableServiceValidation || changes.cachedAllowedServices) {
       if (changes.enableServiceValidation) {
         serviceValidationSettings.enableServiceValidation = Boolean(changes.enableServiceValidation.newValue);
       }
-      if (changes.allowedServices) {
-        serviceValidationSettings.allowedServices = parseAllowedServicesList(changes.allowedServices.newValue);
+      if (changes.cachedAllowedServices) {
+        serviceValidationSettings.allowedServices = parseAllowedServicesList(changes.cachedAllowedServices.newValue);
       }
       validateTicketServiceAndClosing();
     }

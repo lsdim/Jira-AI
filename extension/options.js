@@ -42,7 +42,7 @@ document.getElementById('save').onclick = () => {
     enableSlaTopBadge: document.getElementById('enableSlaTopBadge').checked,
     // Налаштування перевірки сервісів
     enableServiceValidation: document.getElementById('enableServiceValidation').checked,
-    allowedServices: document.getElementById('allowedServices').value
+    servicesCsvUrl: document.getElementById('servicesCsvUrl').value.trim() || window.DEFAULT_SERVICES_CSV_URL || ''
   };
 
   chrome.storage.local.set(settings, () => {
@@ -84,7 +84,10 @@ function loadOptions() {
     enableSlaTopBadge: true,
     // Значення за замовчуванням для перевірки сервісів
     enableServiceValidation: false,
-    allowedServices: null
+    servicesCsvUrl: window.DEFAULT_SERVICES_CSV_URL || '',
+    cachedAllowedServices: null,
+    lastServicesCacheUpdate: 0,
+    servicesCacheError: ''
   }, (items) => {
     document.getElementById('apiKey').value = items.geminiApiKey;
     document.getElementById('prompt').value = items.userPrompt || window.DEFAULT_PROMPT || '';
@@ -118,11 +121,13 @@ function loadOptions() {
 
     // Поля перевірки сервісів
     document.getElementById('enableServiceValidation').checked = Boolean(items.enableServiceValidation);
-    const defaultServicesText = (window.DEFAULT_ALLOWED_SERVICES || []).join('\n');
-    document.getElementById('allowedServices').value = typeof items.allowedServices === 'string'
-      ? items.allowedServices
-      : defaultServicesText;
+    document.getElementById('servicesCsvUrl').value = items.servicesCsvUrl || window.DEFAULT_SERVICES_CSV_URL || '';
+    renderServicesCacheInfo(items.cachedAllowedServices, items.lastServicesCacheUpdate, items.servicesCacheError);
     toggleServiceFields(Boolean(items.enableServiceValidation));
+
+    if (!Array.isArray(items.cachedAllowedServices) || items.cachedAllowedServices.length === 0) {
+      refreshServicesCacheFromUI();
+    }
 
     // Оновлюємо активність полів при завантаженні
     toggleSlaFields(items.enableSlaTracking);
@@ -156,15 +161,70 @@ document.getElementById('enableSlaTracking').addEventListener('change', (e) => {
   toggleSlaFields(e.target.checked);
 });
 
+function renderServicesCacheInfo(cachedServices, lastUpdate, cacheError) {
+  const hasCache = Array.isArray(cachedServices) && cachedServices.length > 0;
+  const listToDisplay = hasCache ? cachedServices : (window.DEFAULT_ALLOWED_SERVICES || []);
+  document.getElementById('allowedServices').value = listToDisplay.join('\n');
+
+  const statusEl = document.getElementById('servicesCacheStatus');
+  if (!statusEl) return;
+
+  if (cacheError) {
+    statusEl.style.color = '#bf2600';
+    statusEl.textContent = `⚠️ Помилка оновлення: ${cacheError} (використовується ${hasCache ? 'кеш' : 'резервний список'}: ${listToDisplay.length})`;
+  } else if (hasCache && lastUpdate) {
+    statusEl.style.color = '#006644';
+    const dt = new Date(lastUpdate).toLocaleString('uk-UA');
+    statusEl.textContent = `✅ Завантажено сервісів: ${cachedServices.length} • Оновлено: ${dt}`;
+  } else {
+    statusEl.style.color = '#6b778c';
+    statusEl.textContent = `Використовується резервний список (${listToDisplay.length}). Оновіть кеш для завантаження з таблиці.`;
+  }
+}
+
+function refreshServicesCacheFromUI() {
+  const refreshBtn = document.getElementById('refreshServicesBtn');
+  const statusEl = document.getElementById('servicesCacheStatus');
+  const urlVal = document.getElementById('servicesCsvUrl').value.trim() || window.DEFAULT_SERVICES_CSV_URL || '';
+
+  if (refreshBtn) {
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = '⏳ Оновлення...';
+  }
+  if (statusEl) {
+    statusEl.style.color = '#6b778c';
+    statusEl.textContent = 'Завантаження переліку сервісів з Google Таблиці...';
+  }
+
+  chrome.storage.local.set({ servicesCsvUrl: urlVal }, () => {
+    chrome.runtime.sendMessage({ action: 'refreshServicesCache' }, (resp) => {
+      if (refreshBtn) {
+        refreshBtn.disabled = false;
+        refreshBtn.textContent = '🔄 Оновити зараз';
+      }
+      if (chrome.runtime.lastError || !resp?.ok) {
+        const errMsg = chrome.runtime.lastError?.message || resp?.error || 'Не вдалося оновити список';
+        chrome.storage.local.get({ cachedAllowedServices: null, lastServicesCacheUpdate: 0 }, (items) => {
+          renderServicesCacheInfo(items.cachedAllowedServices, items.lastServicesCacheUpdate, errMsg);
+        });
+        return;
+      }
+      renderServicesCacheInfo(resp.services, Date.now(), '');
+    });
+  });
+}
+
 function toggleServiceFields(enabled) {
-  ['allowedServices', 'resetServicesBtn'].forEach(id => {
+  ['servicesCsvUrl', 'resetServicesBtn', 'refreshServicesBtn', 'allowedServices'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.disabled = !enabled;
   });
-  const container = document.getElementById('allowedServices')?.closest('.field-group');
-  if (container) {
-    container.style.opacity = enabled ? '1' : '0.5';
-    container.style.pointerEvents = enabled ? 'auto' : 'none';
+  const tab = document.getElementById('services');
+  if (tab) {
+    tab.querySelectorAll('.field-group').forEach(group => {
+      group.style.opacity = enabled ? '1' : '0.5';
+      group.style.pointerEvents = enabled ? 'auto' : 'none';
+    });
   }
 }
 
@@ -173,7 +233,19 @@ document.getElementById('enableServiceValidation').addEventListener('change', (e
 });
 
 document.getElementById('resetServicesBtn').addEventListener('click', () => {
-  document.getElementById('allowedServices').value = (window.DEFAULT_ALLOWED_SERVICES || []).join('\n');
+  document.getElementById('servicesCsvUrl').value = window.DEFAULT_SERVICES_CSV_URL || '';
+});
+
+document.getElementById('refreshServicesBtn').addEventListener('click', () => {
+  refreshServicesCacheFromUI();
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && (changes.cachedAllowedServices || changes.lastServicesCacheUpdate || changes.servicesCacheError)) {
+    chrome.storage.local.get({ cachedAllowedServices: null, lastServicesCacheUpdate: 0, servicesCacheError: '' }, (items) => {
+      renderServicesCacheInfo(items.cachedAllowedServices, items.lastServicesCacheUpdate, items.servicesCacheError);
+    });
+  }
 });
 
 document.addEventListener('DOMContentLoaded', loadOptions);

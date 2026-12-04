@@ -150,6 +150,8 @@ const CHANGELOG = {
   }
 };
 
+const DEFAULT_SERVICES_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOmFvLUZknnOP4hp1gHpmOL87tSSjF0YCJL9UOz5kwzwsaLmopP_1_J0384IzqzFEa5gNqiG2xh2Jb/pub?gid=194448043&single=true&output=csv';
+
 const DEFAULT_ALLOWED_SERVICES = [
   'AD Розблокування облікового запису',
   'BePost Перевстановлення 3в1\\ноутбука\\USOA',
@@ -180,5 +182,6 @@ const DEFAULT_ALLOWED_SERVICES = [
 if (typeof window !== 'undefined') {
   window.DEFAULT_PROMPT = DEFAULT_PROMPT;
   window.CHANGELOG = CHANGELOG;
+  window.DEFAULT_SERVICES_CSV_URL = DEFAULT_SERVICES_CSV_URL;
   window.DEFAULT_ALLOWED_SERVICES = DEFAULT_ALLOWED_SERVICES;
 }

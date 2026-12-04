@@ -1,14 +1,22 @@
 // background.js
 
 const ALARM_NAME = 'refreshSheetsCache';
+const DEFAULT_SERVICES_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOmFvLUZknnOP4hp1gHpmOL87tSSjF0YCJL9UOz5kwzwsaLmopP_1_J0384IzqzFEa5gNqiG2xh2Jb/pub?gid=194448043&single=true&output=csv';
 
 // Ініціалізація при встановленні
 chrome.runtime.onInstalled.addListener(() => {
   setupAlarm();
   updateCache();
+  updateServicesCache();
 });
 
-// Налаштування будильника на кожні 30 хвилин
+// Ініціалізація при старті браузера
+chrome.runtime.onStartup.addListener(() => {
+  setupAlarm();
+  updateServicesCache();
+});
+
+// Налаштування будильника на кожні 60 хвилин
 function setupAlarm() {
   chrome.alarms.create(ALARM_NAME, { periodInMinutes: 60 });
 }
@@ -17,6 +25,7 @@ function setupAlarm() {
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM_NAME) {
     updateCache();
+    updateServicesCache();
   }
 });
 
@@ -60,9 +69,113 @@ async function updateCache() {
   }
 }
 
+// Парсинг переліку сервісів з CSV (беремо першу непусту колонку кожного рядка)
+function parseServicesFromCsv(csvText) {
+  if (!csvText) return [];
+  const lines = csvText.split(/\r?\n/);
+  const services = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+
+    // Витягуємо перше поле CSV з урахуванням лапок
+    let firstCell = '';
+    if (line.startsWith('"')) {
+      let endIdx = 1;
+      while (endIdx < line.length) {
+        if (line[endIdx] === '"') {
+          if (line[endIdx + 1] === '"') {
+            firstCell += '"';
+            endIdx += 2;
+            continue;
+          }
+          break;
+        }
+        firstCell += line[endIdx];
+        endIdx++;
+      }
+    } else {
+      const commaIdx = line.indexOf(',');
+      const semiIdx = line.indexOf(';');
+      let sepIdx = -1;
+      if (commaIdx !== -1 && semiIdx !== -1) sepIdx = Math.min(commaIdx, semiIdx);
+      else sepIdx = Math.max(commaIdx, semiIdx);
+      firstCell = sepIdx !== -1 ? line.slice(0, sepIdx) : line;
+    }
+
+    const cleaned = firstCell.trim();
+    if (!cleaned) continue;
+
+    // Пропускаємо можливий заголовок таблиці в першому рядку
+    if (i === 0 && /^(сервіс|сервіси|service|services|назва)$/i.test(cleaned)) {
+      continue;
+    }
+
+    services.push(cleaned);
+  }
+
+  return Array.from(new Set(services));
+}
+
+function buildCsvUrl(rawUrl) {
+  if (!rawUrl) return '';
+  if (rawUrl.includes('output=csv') || rawUrl.includes('format=csv')) {
+    return rawUrl;
+  }
+  const parsed = parseSheetUrl(rawUrl);
+  if (!parsed || !parsed.id) return '';
+  return `https://docs.google.com/spreadsheets/d/${parsed.id}/export?format=csv&gid=${parsed.gid}`;
+}
+
+// Оновлення кешу доступних сервісів із Google Таблиці
+async function updateServicesCache() {
+  const storage = await chrome.storage.local.get({ servicesCsvUrl: DEFAULT_SERVICES_CSV_URL });
+  const targetUrl = (storage.servicesCsvUrl || DEFAULT_SERVICES_CSV_URL).trim();
+  const csvUrl = buildCsvUrl(targetUrl);
+  if (!csvUrl) return { ok: false, error: 'Некоректний URL таблиці сервісів' };
+
+  try {
+    const response = await fetch(csvUrl, { cache: 'no-store' });
+    if (!response.ok) {
+      return { ok: false, error: `HTTP ${response.status}` };
+    }
+    const text = await response.text();
+    const services = parseServicesFromCsv(text);
+    if (services.length === 0) {
+      return { ok: false, error: 'У таблиці не знайдено жодного сервісу' };
+    }
+
+    await chrome.storage.local.set({
+      cachedAllowedServices: services,
+      cachedServicesCsvText: text,
+      lastServicesCacheUpdate: Date.now(),
+      servicesCacheError: ''
+    });
+    console.log(`Background: Кеш сервісів оновлено (${services.length} шт.).`);
+    return { ok: true, count: services.length, services };
+  } catch (e) {
+    console.error('Background: Помилка оновлення кешу сервісів:', e);
+    await chrome.storage.local.set({ servicesCacheError: e.message || 'Помилка завантаження' });
+    return { ok: false, error: e.message || 'Помилка завантаження' };
+  }
+}
+
 // Слухаємо зміни в налаштуваннях (якщо змінили URL - відразу оновлюємо)
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.sheetsUrl) {
+  if (area !== 'local') return;
+  if (changes.sheetsUrl) {
     updateCache();
+  }
+  if (changes.servicesCsvUrl || (changes.enableServiceValidation && changes.enableServiceValidation.newValue === true)) {
+    updateServicesCache();
+  }
+});
+
+// Запит на примусове оновлення зі сторінки параметрів
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.action === 'refreshServicesCache') {
+    updateServicesCache().then(sendResponse);
+    return true;
   }
 });
