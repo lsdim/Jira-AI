@@ -2083,23 +2083,20 @@ body.theme-dark .jira-ai-whats-new-footer {
 /* Масова зміна пріоритету в черзі Jira */
 .jira-ai-bulk-priority-bar {
   position: fixed;
-  bottom: 20px;
-  right: 24px;
-  z-index: 9998;
+  z-index: 999;
   display: inline-flex;
   align-items: center;
 }
 
 .jira-ai-bulk-priority-btn {
-  height: 34px;
-  padding: 0 14px !important;
+  height: 32px;
+  padding: 0 12px !important;
   font-size: 13px !important;
   font-weight: 500 !important;
   background: #0052cc !important;
   color: #ffffff !important;
   border: none !important;
-  border-radius: 4px !important;
-  box-shadow: 0 4px 12px rgba(9, 30, 66, 0.25);
+  border-radius: 3px !important;
   cursor: pointer;
   transition: background 0.15s ease, opacity 0.15s ease;
 }
@@ -2115,8 +2112,8 @@ body.theme-dark .jira-ai-whats-new-footer {
 
 .jira-ai-bulk-priority-menu {
   position: absolute;
-  bottom: calc(100% + 6px);
-  right: 0;
+  top: calc(100% + 4px);
+  left: 0;
   min-width: 170px;
   padding: 4px 0;
   background: #ffffff;
@@ -2125,7 +2122,7 @@ body.theme-dark .jira-ai-whats-new-footer {
   box-shadow: 0 6px 18px rgba(9, 30, 66, 0.22);
   display: none;
   flex-direction: column;
-  z-index: 9999;
+  z-index: 1000;
 }
 
 .jira-ai-bulk-priority-menu.open {

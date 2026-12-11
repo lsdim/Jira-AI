@@ -1866,19 +1866,54 @@ function closeBulkPriorityMenu() {
   if (btn) btn.setAttribute('aria-expanded', 'false');
 }
 
+function positionBulkPriorityBar() {
+  const bar = document.getElementById('jira-ai-bulk-priority-bar');
+  if (!bar || bar.style.display === 'none') return;
+
+  const toolbar = document.querySelector('div.UBTMcGaOce');
+  if (!toolbar) {
+    bar.style.display = 'none';
+    closeBulkPriorityMenu();
+    return;
+  }
+
+  const actions = toolbar.querySelectorAll('[data-testid="bulk-action-toolbar--action"]');
+  const anchorEl = actions.length > 0 ? actions[actions.length - 1] : (toolbar.lastElementChild || toolbar);
+  const rect = anchorEl.getBoundingClientRect();
+
+  if (rect.width === 0 || rect.height === 0) {
+    bar.style.display = 'none';
+    closeBulkPriorityMenu();
+    return;
+  }
+
+  const barHeight = bar.offsetHeight || 32;
+  const left = Math.round(rect.right + 8);
+  const top = Math.round(rect.top + (rect.height - barHeight) / 2);
+
+  bar.style.left = `${left}px`;
+  bar.style.top = `${top}px`;
+}
+
 function updateBulkPriorityButtonState() {
   const bar = document.getElementById('jira-ai-bulk-priority-bar');
   const btn = document.getElementById('jira-ai-bulk-priority-btn');
   if (!bar || !btn) return;
   if (isBulkPriorityBusy) return;
 
+  const toolbar = document.querySelector('div.UBTMcGaOce');
   const count = getSelectedQueueIssueKeys().length;
-  bar.style.display = count > 0 ? 'inline-flex' : 'none';
-  if (count === 0) {
+  const shouldShow = Boolean(toolbar) && count > 0;
+
+  bar.style.display = shouldShow ? 'inline-flex' : 'none';
+  if (!shouldShow) {
     closeBulkPriorityMenu();
   }
   btn.disabled = count === 0;
   btn.textContent = count > 0 ? `Пріоритет (${count}) ▾` : 'Пріоритет ▾';
+  if (shouldShow) {
+    positionBulkPriorityBar();
+  }
 }
 
 function updateIssueRowPriorityInDom(issueKey, priority) {
@@ -2002,7 +2037,7 @@ async function applyBulkPriority(priority) {
 function syncBulkPriorityBarVisibilityAndState() {
   const bar = document.getElementById('jira-ai-bulk-priority-bar');
   if (!bar) return;
-  const isQueuePage = Boolean(document.getElementById('queue-actions') || document.querySelector('tr[data-issue-key] input[data-testid="issue-table-bulk-actions--hidden-checkbox"]'));
+  const isQueuePage = Boolean(document.querySelector('div.UBTMcGaOce') || document.getElementById('queue-actions') || document.querySelector('tr[data-issue-key] input[data-testid="issue-table-bulk-actions--hidden-checkbox"]'));
   if (!isQueuePage) {
     bar.style.display = 'none';
     closeBulkPriorityMenu();
@@ -2016,7 +2051,7 @@ function injectBulkPriorityControls() {
     isBulkPriorityListenerAttached = true;
     document.addEventListener('change', (e) => {
       if (e.target.matches('input[data-testid="issue-table-bulk-actions--hidden-checkbox"], #header-selection-checkbox')) {
-        setTimeout(updateBulkPriorityButtonState, 0);
+        setTimeout(updateBulkPriorityButtonState, 30);
       }
     });
     document.addEventListener('click', (e) => {
@@ -2025,15 +2060,17 @@ function injectBulkPriorityControls() {
         closeBulkPriorityMenu();
       }
     });
+    window.addEventListener('scroll', positionBulkPriorityBar, { passive: true, capture: true });
+    window.addEventListener('resize', positionBulkPriorityBar, { passive: true });
   }
 
   if (document.getElementById('jira-ai-bulk-priority-bar')) {
     clearTimeout(bulkPrioritySyncTimer);
-    bulkPrioritySyncTimer = setTimeout(syncBulkPriorityBarVisibilityAndState, 250);
+    bulkPrioritySyncTimer = setTimeout(syncBulkPriorityBarVisibilityAndState, 100);
     return;
   }
 
-  const isQueuePage = Boolean(document.getElementById('queue-actions') || document.querySelector('tr[data-issue-key] input[data-testid="issue-table-bulk-actions--hidden-checkbox"]'));
+  const isQueuePage = Boolean(document.querySelector('div.UBTMcGaOce') || document.getElementById('queue-actions') || document.querySelector('tr[data-issue-key] input[data-testid="issue-table-bulk-actions--hidden-checkbox"]'));
   if (!isQueuePage) return;
 
   const bar = document.createElement('div');
