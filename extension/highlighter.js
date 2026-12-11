@@ -70,7 +70,7 @@ function processHighlights() {
           { regex: IP_REGEX, enabled: enableIPHighlighting, className: 'ai-ip-highlight', title: 'Копіювати IP', itemType: 'ip' },
           { regex: PHONE_REGEX, enabled: enablePhoneHighlighting, className: 'ai-phone-highlight', title: 'Копіювати телефон', itemType: 'phone' },
           { regex: BARCODE_REGEX, enabled: enableBarcodeHighlighting, className: 'ai-barcode-highlight', title: 'Копіювати ШК', itemType: 'barcode' },
-          { regex: PC_NAME_REGEX, enabled: enablePCHighlighting, className: 'ai-text-highlight', title: "Копіювати ім'я ПК", itemType: 'pc' }
+          { regex: PC_NAME_REGEX, enabled: enablePCHighlighting, className: 'ai-text-highlight', title: "Клік — копіювати ім'я ПК | Подвійний клік — з @ukrposhta.loc", itemType: 'pc' }
         ].forEach(({ regex, enabled, className, title, itemType }) => {
           if (enabled && (type === 'all' || type === itemType)) {
             regex.lastIndex = 0;
@@ -83,7 +83,8 @@ function processHighlights() {
                 const rmmBtn = ((itemType === 'ip' || itemType === 'pc') && enableTacticalRmm)
                   ? `<a href="${rmmBaseUrl}${itemType === 'pc' ? `${match}.ukrposhta.loc` : match}" target="_blank" rel="noopener noreferrer" class="ai-rmm-btn" title="Підключитися через Tactical RMM">🖥️</a>`
                   : '';
-                return `<span class="${className}" title="${title}">${match}</span>${callBtn}${rmmBtn}`;
+                const extraAttr = itemType === 'pc' ? ` data-pc-name="${match}"` : '';
+                return `<span class="${className}"${extraAttr} title="${title}">${match}</span>${callBtn}${rmmBtn}`;
               });
             }
           }
@@ -140,13 +141,35 @@ document.addEventListener('click', async (e) => {
   const isHighlight = target.matches('.ai-ip-highlight, .ai-phone-highlight, .ai-barcode-highlight, .ai-text-highlight');
 
   if (isHighlight) {
-    const text = target.innerText.trim();
+    const text = target.dataset.pcName || target.innerText.trim();
     try {
       await navigator.clipboard.writeText(text);
+      clearTimeout(target._copyResetTimer);
+      target.classList.remove('copied-domain');
       target.classList.add('copied');
-      setTimeout(() => target.classList.remove('copied'), 2000);
+      target._copyResetTimer = setTimeout(() => target.classList.remove('copied'), 2000);
     } catch (err) {
       console.error('Помилка копіювання:', err);
     }
+  }
+});
+
+// Подвійний клік по імені ПК копіює <ім'я>@ukrposhta.loc і показує "@"
+document.addEventListener('dblclick', async (e) => {
+  const target = e.target.closest('.ai-text-highlight[data-pc-name]');
+  if (!target) return;
+
+  window.getSelection()?.removeAllRanges();
+  const pcName = target.dataset.pcName;
+  if (!pcName) return;
+
+  try {
+    await navigator.clipboard.writeText(`${pcName}@ukrposhta.loc`);
+    clearTimeout(target._copyResetTimer);
+    target.classList.remove('copied');
+    target.classList.add('copied-domain');
+    target._copyResetTimer = setTimeout(() => target.classList.remove('copied-domain'), 2000);
+  } catch (err) {
+    console.error('Помилка копіювання:', err);
   }
 });

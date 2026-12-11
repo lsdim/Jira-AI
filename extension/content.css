@@ -621,6 +621,16 @@
 .ai-text-highlight.copied::after {
   content: "✔️";
 }
+.ai-text-highlight.copied-domain {
+  background: #eae6ff;
+  border-color: #5243aa;
+  color: #403294;
+}
+.ai-text-highlight.copied-domain::after {
+  content: "@";
+  margin-left: 3px;
+  font-weight: 700;
+}
 
 /* Стилі для кнопок Дзвінка та Tactical RMM */
 .ai-call-btn,
