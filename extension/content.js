@@ -2248,7 +2248,8 @@ async function checkWhatsNew() {
     const { lastSeenVersion } = await chrome.storage.local.get({ lastSeenVersion: '0.0' });
 
     if (currentVersion !== lastSeenVersion) {
-      const changelogData = window.CHANGELOG?.[currentVersion];
+      const majorMinor = currentVersion.split('.').slice(0, 2).join('.');
+      const changelogData = window.CHANGELOG?.[currentVersion] || window.CHANGELOG?.[majorMinor];
       if (changelogData) {
         showWhatsNewModal(changelogData, currentVersion);
       } else {
