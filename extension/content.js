@@ -1315,6 +1315,7 @@ safeStorageGet({
     allowedServices: parseAllowedServicesList(items.cachedAllowedServices)
   };
   injectTakeReporterIssuesButtons();
+  injectBulkPriorityControls();
   validateTicketServiceAndClosing();
 });
 
@@ -1800,6 +1801,281 @@ function injectTakeReporterIssuesButtons() {
   }
 }
 
+const DEFAULT_BULK_PRIORITY_OPTIONS = [
+  { id: '10002', name: 'Критичний', iconUrl: '/images/icons/priorities/critical.svg' },
+  { id: '10003', name: 'Високий', iconUrl: '/images/icons/priorities/high.svg' },
+  { id: '10004', name: 'Середній', iconUrl: '/images/icons/priorities/medium.svg' },
+  { id: '10005', name: 'Низький', iconUrl: '/images/icons/priorities/low.svg' }
+];
+let cachedJiraPriorities = null;
+let jiraPrioritiesPromise = null;
+let isBulkPriorityBusy = false;
+let isBulkPriorityListenerAttached = false;
+let bulkPrioritySyncTimer = null;
+
+async function loadJiraPriorities() {
+  if (cachedJiraPriorities) return cachedJiraPriorities;
+  if (jiraPrioritiesPromise) return jiraPrioritiesPromise;
+
+  jiraPrioritiesPromise = (async () => {
+    try {
+      const resp = await fetch('/rest/api/2/priority');
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      if (Array.isArray(data) && data.length > 0) {
+        const byId = new Map(data.map(p => [String(p.id), p]));
+        const preferredIds = ['10002', '10003', '10004', '10005'];
+        const preferred = preferredIds
+          .map(id => byId.get(id))
+          .filter(Boolean)
+          .map(p => ({ id: String(p.id), name: p.name, iconUrl: p.iconUrl || '' }));
+        cachedJiraPriorities = preferred.length > 0
+          ? preferred
+          : data.map(p => ({ id: String(p.id), name: p.name, iconUrl: p.iconUrl || '' }));
+        return cachedJiraPriorities;
+      }
+    } catch (err) {
+      console.warn('[Jira-AI] Не вдалося завантажити /rest/api/2/priority, використовую стандартні:', err);
+    }
+    cachedJiraPriorities = DEFAULT_BULK_PRIORITY_OPTIONS;
+    return cachedJiraPriorities;
+  })();
+
+  return jiraPrioritiesPromise;
+}
+
+function getSelectedQueueIssueKeys() {
+  const checkedBoxes = document.querySelectorAll(
+    'tr[data-issue-key] input[data-testid="issue-table-bulk-actions--hidden-checkbox"]:checked'
+  );
+  const keys = [];
+  checkedBoxes.forEach(cb => {
+    const row = cb.closest('tr[data-issue-key]');
+    const key = row?.getAttribute('data-issue-key') || cb.getAttribute('aria-label');
+    if (key && !keys.includes(key)) {
+      keys.push(key);
+    }
+  });
+  return keys;
+}
+
+function closeBulkPriorityMenu() {
+  const menu = document.getElementById('jira-ai-bulk-priority-menu');
+  if (menu) menu.classList.remove('open');
+  const btn = document.getElementById('jira-ai-bulk-priority-btn');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function updateBulkPriorityButtonState() {
+  const bar = document.getElementById('jira-ai-bulk-priority-bar');
+  const btn = document.getElementById('jira-ai-bulk-priority-btn');
+  if (!bar || !btn) return;
+  if (isBulkPriorityBusy) return;
+
+  const count = getSelectedQueueIssueKeys().length;
+  bar.style.display = count > 0 ? 'inline-flex' : 'none';
+  if (count === 0) {
+    closeBulkPriorityMenu();
+  }
+  btn.disabled = count === 0;
+  btn.textContent = count > 0 ? `Пріоритет (${count}) ▾` : 'Пріоритет ▾';
+}
+
+function updateIssueRowPriorityInDom(issueKey, priority) {
+  const row = document.querySelector(`tr[data-issue-key="${issueKey}"]`);
+  if (!row) return;
+  const img = row.querySelector('td[data-testid="issue-table--cell-2"] img, button[aria-label*="priority"] img');
+  if (img) {
+    if (priority.iconUrl) img.src = priority.iconUrl;
+    img.alt = priority.name;
+    img.title = priority.name;
+  }
+}
+
+async function updateIssuePriority(issueKey, priorityId) {
+  const resp = await fetch(`/rest/api/2/issue/${issueKey}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Atlassian-Token': 'no-check'
+    },
+    body: JSON.stringify({
+      fields: {
+        priority: { id: String(priorityId) }
+      }
+    })
+  });
+  if (!resp.ok) {
+    let errText = `HTTP ${resp.status}`;
+    try {
+      const errJson = await resp.json();
+      if (Array.isArray(errJson.errorMessages) && errJson.errorMessages.length > 0) {
+        errText = errJson.errorMessages.join(', ');
+      } else if (errJson.errors && Object.keys(errJson.errors).length > 0) {
+        errText = Object.values(errJson.errors).join(', ');
+      }
+    } catch (_) {
+      // ignore json parse error
+    }
+    throw new Error(errText);
+  }
+}
+
+async function renderBulkPriorityMenuItems(menu) {
+  const priorities = await loadJiraPriorities();
+  menu.innerHTML = '';
+  priorities.forEach(priority => {
+    const itemBtn = document.createElement('button');
+    itemBtn.type = 'button';
+    itemBtn.className = 'jira-ai-bulk-priority-item';
+    itemBtn.dataset.priorityId = priority.id;
+
+    if (priority.iconUrl) {
+      const img = document.createElement('img');
+      img.src = priority.iconUrl;
+      img.alt = priority.name;
+      img.width = 16;
+      img.height = 16;
+      img.onerror = () => { img.style.display = 'none'; };
+      itemBtn.appendChild(img);
+    }
+
+    const label = document.createElement('span');
+    label.textContent = priority.name;
+    itemBtn.appendChild(label);
+
+    itemBtn.onclick = async () => {
+      closeBulkPriorityMenu();
+      await applyBulkPriority(priority);
+    };
+
+    menu.appendChild(itemBtn);
+  });
+}
+
+async function applyBulkPriority(priority) {
+  if (isBulkPriorityBusy) return;
+  const selectedKeys = getSelectedQueueIssueKeys();
+  if (selectedKeys.length === 0) {
+    showPageActionToast('Оберіть хоча б одну заявку в таблиці.', 'error');
+    return;
+  }
+
+  const btn = document.getElementById('jira-ai-bulk-priority-btn');
+  isBulkPriorityBusy = true;
+  if (btn) btn.disabled = true;
+
+  let successCount = 0;
+  const errors = [];
+  const total = selectedKeys.length;
+
+  for (let i = 0; i < total; i++) {
+    const targetKey = selectedKeys[i];
+    if (btn) btn.textContent = `⏳ ${i + 1}/${total}...`;
+    try {
+      await updateIssuePriority(targetKey, priority.id);
+      updateIssueRowPriorityInDom(targetKey, priority);
+      successCount++;
+      tooltipCache.delete(targetKey);
+    } catch (err) {
+      errors.push(`${targetKey}: ${err.message || 'помилка'}`);
+    }
+  }
+
+  isBulkPriorityBusy = false;
+
+  if (errors.length === 0) {
+    showPageActionToast(`✅ Пріоритет "${priority.name}" встановлено для ${successCount} заявок.`, 'success');
+    // Знімаємо виділення з чекбоксів у таблиці, щоб приховати панель після завершення
+    document.querySelectorAll('tr[data-issue-key] input[data-testid="issue-table-bulk-actions--hidden-checkbox"]:checked')
+      .forEach(cb => cb.click());
+    setTimeout(updateBulkPriorityButtonState, 0);
+  } else if (successCount > 0) {
+    showPageActionToast(`⚠️ Оновлено: ${successCount}. Помилки: ${errors.join('; ')}`, 'error');
+    updateBulkPriorityButtonState();
+  } else {
+    showPageActionToast(`❌ Помилка зміни пріоритету: ${errors.join('; ')}`, 'error');
+    updateBulkPriorityButtonState();
+  }
+}
+
+function syncBulkPriorityBarVisibilityAndState() {
+  const bar = document.getElementById('jira-ai-bulk-priority-bar');
+  if (!bar) return;
+  const isQueuePage = Boolean(document.getElementById('queue-actions') || document.querySelector('tr[data-issue-key] input[data-testid="issue-table-bulk-actions--hidden-checkbox"]'));
+  if (!isQueuePage) {
+    bar.style.display = 'none';
+    closeBulkPriorityMenu();
+    return;
+  }
+  updateBulkPriorityButtonState();
+}
+
+function injectBulkPriorityControls() {
+  if (!isBulkPriorityListenerAttached) {
+    isBulkPriorityListenerAttached = true;
+    document.addEventListener('change', (e) => {
+      if (e.target.matches('input[data-testid="issue-table-bulk-actions--hidden-checkbox"], #header-selection-checkbox')) {
+        setTimeout(updateBulkPriorityButtonState, 0);
+      }
+    });
+    document.addEventListener('click', (e) => {
+      const bar = document.getElementById('jira-ai-bulk-priority-bar');
+      if (bar && !bar.contains(e.target)) {
+        closeBulkPriorityMenu();
+      }
+    });
+  }
+
+  if (document.getElementById('jira-ai-bulk-priority-bar')) {
+    clearTimeout(bulkPrioritySyncTimer);
+    bulkPrioritySyncTimer = setTimeout(syncBulkPriorityBarVisibilityAndState, 250);
+    return;
+  }
+
+  const isQueuePage = Boolean(document.getElementById('queue-actions') || document.querySelector('tr[data-issue-key] input[data-testid="issue-table-bulk-actions--hidden-checkbox"]'));
+  if (!isQueuePage) return;
+
+  const bar = document.createElement('div');
+  bar.id = 'jira-ai-bulk-priority-bar';
+  bar.className = 'jira-ai-bulk-priority-bar';
+  bar.style.display = 'none';
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'jira-ai-bulk-priority-btn';
+  btn.className = 'aui-button jira-ai-bulk-priority-btn';
+  btn.textContent = 'Пріоритет ▾';
+  btn.title = 'Змінити пріоритет виділених заявок';
+  btn.setAttribute('aria-haspopup', 'true');
+  btn.setAttribute('aria-expanded', 'false');
+
+  const menu = document.createElement('div');
+  menu.id = 'jira-ai-bulk-priority-menu';
+  menu.className = 'jira-ai-bulk-priority-menu';
+
+  btn.onclick = async (e) => {
+    e.stopPropagation();
+    if (isBulkPriorityBusy) return;
+    const isOpen = menu.classList.contains('open');
+    if (isOpen) {
+      closeBulkPriorityMenu();
+      return;
+    }
+    if (menu.children.length === 0) {
+      await renderBulkPriorityMenuItems(menu);
+    }
+    menu.classList.add('open');
+    btn.setAttribute('aria-expanded', 'true');
+  };
+
+  bar.appendChild(btn);
+  bar.appendChild(menu);
+  document.body.appendChild(bar);
+  loadJiraPriorities();
+  updateBulkPriorityButtonState();
+}
+
 // --- Ініціалізація ---
 const observer = new MutationObserver(() => {
   if (!isExtensionContextValid()) {
@@ -1810,6 +2086,7 @@ const observer = new MutationObserver(() => {
   injectComplexitySelector();
   injectAiEvaluationSelector();
   injectTakeReporterIssuesButtons();
+  injectBulkPriorityControls();
   validateTicketServiceAndClosing();
   safeStorageGet({ enableIPHighlighting: true, enablePhoneHighlighting: true, enableBarcodeHighlighting: true, enableExtraHighlighting: true, enablePCHighlighting: true }, (items) => {
     if (items.enableIPHighlighting || items.enablePhoneHighlighting || items.enableBarcodeHighlighting || items.enableExtraHighlighting || items.enablePCHighlighting) processHighlights();

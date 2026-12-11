@@ -2079,3 +2079,95 @@ body.theme-dark .jira-ai-whats-new-footer {
   background: #2b2b2b;
   border-top-color: #30363d;
 }
+
+/* Масова зміна пріоритету в черзі Jira */
+.jira-ai-bulk-priority-bar {
+  position: fixed;
+  bottom: 20px;
+  right: 24px;
+  z-index: 9998;
+  display: inline-flex;
+  align-items: center;
+}
+
+.jira-ai-bulk-priority-btn {
+  height: 34px;
+  padding: 0 14px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  background: #0052cc !important;
+  color: #ffffff !important;
+  border: none !important;
+  border-radius: 4px !important;
+  box-shadow: 0 4px 12px rgba(9, 30, 66, 0.25);
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.jira-ai-bulk-priority-btn:hover:not(:disabled) {
+  background: #0065ff !important;
+}
+
+.jira-ai-bulk-priority-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.jira-ai-bulk-priority-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  min-width: 170px;
+  padding: 4px 0;
+  background: #ffffff;
+  border: 1px solid #dfe1e6;
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(9, 30, 66, 0.22);
+  display: none;
+  flex-direction: column;
+  z-index: 9999;
+}
+
+.jira-ai-bulk-priority-menu.open {
+  display: flex;
+}
+
+.jira-ai-bulk-priority-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 12px;
+  border: none;
+  background: transparent;
+  color: #172b4d;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.jira-ai-bulk-priority-item:hover {
+  background: #ebecf0;
+}
+
+.jira-ai-bulk-priority-item img {
+  flex-shrink: 0;
+  display: block;
+}
+
+html[data-color-mode="dark"] .jira-ai-bulk-priority-menu,
+body.theme-dark .jira-ai-bulk-priority-menu {
+  background: #22272b;
+  border-color: #38414a;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+html[data-color-mode="dark"] .jira-ai-bulk-priority-item,
+body.theme-dark .jira-ai-bulk-priority-item {
+  color: #dee4ea;
+}
+
+html[data-color-mode="dark"] .jira-ai-bulk-priority-item:hover,
+body.theme-dark .jira-ai-bulk-priority-item:hover {
+  background: #2c333a;
+}
