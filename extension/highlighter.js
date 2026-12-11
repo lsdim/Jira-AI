@@ -19,10 +19,13 @@ function processHighlights() {
     enableExtraHighlighting: true,
     enablePCHighlighting: true,
     enableCalling: false,
-    callPrefix: 'callto:'
+    callPrefix: 'callto:',
+    enableTacticalRmm: true,
+    tacticalRmmPrefix: 'https://50-tactical-rmm-a.ukrposhta.loc/c/'
   }, (items) => {
-    const { enableIPHighlighting, enablePhoneHighlighting, enableBarcodeHighlighting, enableExtraHighlighting, enablePCHighlighting, enableCalling, callPrefix } = items;
+    const { enableIPHighlighting, enablePhoneHighlighting, enableBarcodeHighlighting, enableExtraHighlighting, enablePCHighlighting, enableCalling, callPrefix, enableTacticalRmm, tacticalRmmPrefix } = items;
     if (!Object.values(items).some(val => val === true)) return;
+    const rmmBaseUrl = (tacticalRmmPrefix || 'https://50-tactical-rmm-a.ukrposhta.loc/c/').replace(/\/?$/, '/');
 
     const selectors = [
       { selector: '#description-val', type: 'all' },
@@ -76,7 +79,10 @@ function processHighlights() {
                 const callBtn = (itemType === 'phone' && enableCalling)
                   ? `<a href="${callPrefix}${match.replace(/[\s()-]/g, '')}" class="ai-call-btn" title="Подзвонити">📞</a>`
                   : '';
-                return `<span class="${className}" title="${title}">${match}</span>${callBtn}`;
+                const rmmBtn = ((itemType === 'ip' || itemType === 'pc') && enableTacticalRmm)
+                  ? `<a href="${rmmBaseUrl}${itemType === 'pc' ? `${match}.ukrposhta.loc` : match}" target="_blank" rel="noopener noreferrer" class="ai-rmm-btn" title="Підключитися через Tactical RMM">🖥️</a>`
+                  : '';
+                return `<span class="${className}" title="${title}">${match}</span>${callBtn}${rmmBtn}`;
               });
             }
           }
@@ -124,8 +130,8 @@ function processHighlights() {
 // Глобальний обробник кліку для копіювання
 document.addEventListener('click', async (e) => {
   const target = e.target;
-  // Запобігаємо спливанню, якщо це кнопка дзвінка
-  if (target.classList.contains('ai-call-btn')) {
+  // Запобігаємо спливанню, якщо це кнопка дзвінка або Tactical RMM
+  if (target.closest('.ai-call-btn, .ai-rmm-btn')) {
     e.stopPropagation();
     return;
   }

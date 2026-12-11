@@ -622,14 +622,12 @@
   content: "✔️";
 }
 
-/* Стилі для кнопки Дзвінка */
-.ai-call-btn {
+/* Стилі для кнопок Дзвінка та Tactical RMM */
+.ai-call-btn,
+.ai-rmm-btn {
   display: inline-block;
   width: 18px;
   height: 18px;
-  background: #e3fce1;
-  color: #006644;
-  border: 1px solid #b3f5ad;
   border-radius: 50%;
   margin-left: 5px;
   cursor: pointer;
@@ -638,11 +636,28 @@
   font-size: 12px;
   transition: all 0.2s;
   vertical-align: middle;
+  text-decoration: none;
+}
+.ai-call-btn {
+  background: #e3fce1;
+  color: #006644;
+  border: 1px solid #b3f5ad;
 }
 .ai-call-btn:hover {
   background: #36b37e;
   color: white;
   border-color: #006644;
+  transform: scale(1.1);
+}
+.ai-rmm-btn {
+  background: #deebff;
+  color: #0052cc;
+  border: 1px solid #b3d4ff;
+}
+.ai-rmm-btn:hover {
+  background: #0052cc;
+  color: white;
+  border-color: #0747a6;
   transform: scale(1.1);
 }
 
