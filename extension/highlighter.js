@@ -76,8 +76,9 @@ function processHighlights() {
             regex.lastIndex = 0;
             if (regex.test(newHtml)) {
               newHtml = newHtml.replace(regex, match => {
+                const cleanPhone = match.replace(/[\s()-]/g, '').replace(/^380/, '+380');
                 const callBtn = (itemType === 'phone' && enableCalling)
-                  ? `<a href="${callPrefix}${match.replace(/[\s()-]/g, '')}" class="ai-call-btn" title="Подзвонити">📞</a>`
+                  ? `<a href="${callPrefix}${cleanPhone}" class="ai-call-btn" title="Подзвонити">📞</a>`
                   : '';
                 const rmmBtn = ((itemType === 'ip' || itemType === 'pc') && enableTacticalRmm)
                   ? `<a href="${rmmBaseUrl}${itemType === 'pc' ? `${match}.ukrposhta.loc` : match}" target="_blank" rel="noopener noreferrer" class="ai-rmm-btn" title="Підключитися через Tactical RMM">🖥️</a>`
