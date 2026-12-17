@@ -1147,6 +1147,7 @@ function showPageActionToast(message, type = 'info') {
 
 let isBulkTakeBusy = false;
 let enableTakeInProgressBtnSetting = true;
+let enableBulkReturnL1BtnSetting = false;
 let serviceValidationSettings = {
   enableServiceValidation: false,
   allowedServices: []
@@ -1306,15 +1307,18 @@ function validateTicketServiceAndClosing() {
 
 safeStorageGet({
   enableTakeInProgressBtn: true,
+  enableBulkReturnL1Btn: false,
   enableServiceValidation: false,
   cachedAllowedServices: null
 }, (items) => {
   enableTakeInProgressBtnSetting = items.enableTakeInProgressBtn !== false;
+  enableBulkReturnL1BtnSetting = Boolean(items.enableBulkReturnL1Btn);
   serviceValidationSettings = {
     enableServiceValidation: Boolean(items.enableServiceValidation),
     allowedServices: parseAllowedServicesList(items.cachedAllowedServices)
   };
   injectTakeReporterIssuesButtons();
+  injectBulkReturnL1HeaderButton();
   injectBulkPriorityControls();
   validateTicketServiceAndClosing();
 });
@@ -1325,6 +1329,10 @@ if (isExtensionContextValid() && chrome.storage?.onChanged) {
     if (changes.enableTakeInProgressBtn) {
       enableTakeInProgressBtnSetting = changes.enableTakeInProgressBtn.newValue !== false;
       injectTakeReporterIssuesButtons();
+    }
+    if (changes.enableBulkReturnL1Btn) {
+      enableBulkReturnL1BtnSetting = Boolean(changes.enableBulkReturnL1Btn.newValue);
+      injectBulkReturnL1HeaderButton();
     }
     if (changes.enableServiceValidation || changes.cachedAllowedServices) {
       if (changes.enableServiceValidation) {
@@ -2113,6 +2121,382 @@ function injectBulkPriorityControls() {
   updateBulkPriorityButtonState();
 }
 
+// --- Масове повернення заявок на першу лінію (L1) ---
+function parseBulkIssueKeys(rawText) {
+  if (!rawText) return [];
+  const seen = new Set();
+  const result = [];
+
+  const addKey = (key) => {
+    const normalized = key.toUpperCase();
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      result.push(normalized);
+    }
+  };
+
+  // Спочатку витягуємо повні ключі (наприклад, SD-123456), у тому числі з URL
+  const fullKeyRegex = /\b([a-zA-Z][a-zA-Z0-9]{1,15}-\d+)\b/g;
+  const maskedText = rawText.replace(fullKeyRegex, (match) => {
+    addKey(match);
+    return ' ';
+  });
+
+  // Потім окремі числові номери (наприклад, 123456 -> SD-123456)
+  const numRegex = /\b(\d{4,})\b/g;
+  let numMatch;
+  while ((numMatch = numRegex.exec(maskedText)) !== null) {
+    addKey(`SD-${numMatch[1]}`);
+  }
+
+  return result;
+}
+
+function findReturnToL1Transition(transitions) {
+  if (!Array.isArray(transitions) || transitions.length === 0) return null;
+  const byId = transitions.find(t => String(t.id) === '151');
+  if (byId) return byId;
+
+  return transitions.find(t => {
+    const name = (t.name || '').toLowerCase();
+    return name.includes('повернути на l1') || (name.includes('повернут') && name.includes('l1'));
+  }) || null;
+}
+
+async function fetchIssueTransitions(issueKey) {
+  const resp = await fetch(`/rest/api/2/issue/${encodeURIComponent(issueKey)}/transitions`);
+  if (!resp.ok) {
+    let errText = '';
+    try {
+      const errJson = await resp.json();
+      errText = (errJson.errorMessages || []).join('; ') || Object.values(errJson.errors || {}).join('; ');
+    } catch (_) {}
+    throw new Error(errText || `HTTP ${resp.status}`);
+  }
+  const json = await resp.json();
+  return json.transitions || [];
+}
+
+async function executeJiraTransition(issueKey, transitionId, internalCommentText = '') {
+  const payload = {
+    transition: { id: String(transitionId) }
+  };
+
+  if (internalCommentText && internalCommentText.trim()) {
+    payload.update = {
+      comment: [
+        {
+          add: {
+            body: internalCommentText.trim(),
+            properties: [
+              {
+                key: 'sd.public.comment',
+                value: { internal: true }
+              }
+            ]
+          }
+        }
+      ]
+    };
+  }
+
+  const resp = await fetch(`/rest/api/2/issue/${encodeURIComponent(issueKey)}/transitions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Atlassian-Token': 'no-check'
+    },
+    body: JSON.stringify(payload)
+  });
+
+  if (!resp.ok) {
+    let errText = '';
+    try {
+      const errJson = await resp.json();
+      errText = (errJson.errorMessages || []).join('; ') || Object.values(errJson.errors || {}).join('; ');
+    } catch (_) {}
+    throw new Error(errText || `Помилка переходу (${resp.status})`);
+  }
+}
+
+async function returnSingleIssueToL1(issueKey, internalCommentText, currentUser) {
+  const transitions = await fetchIssueTransitions(issueKey);
+  let l1Transition = findReturnToL1Transition(transitions);
+
+  if (l1Transition) {
+    await executeJiraTransition(issueKey, l1Transition.id, internalCommentText);
+    return { tookInProgress: false };
+  }
+
+  // Якщо перехід на L1 ще недоступний, пробуємо спершу взяти заявку в роботу
+  const inProgressTransition = findInProgressTransition(transitions);
+  if (!inProgressTransition) {
+    throw new Error('Перехід «Повернути на L1» та «Взяти в роботу» недоступні у поточному статусі');
+  }
+
+  if (currentUser) {
+    try {
+      await assignIssueToUser(issueKey, currentUser);
+    } catch (_) {
+      // Продовжуємо, якщо призначення не обов'язкове або вже встановлене
+    }
+  }
+
+  await executeJiraTransition(issueKey, inProgressTransition.id, '');
+
+  const updatedTransitions = await fetchIssueTransitions(issueKey);
+  l1Transition = findReturnToL1Transition(updatedTransitions);
+  if (!l1Transition) {
+    throw new Error('Перехід «Повернути на L1» недоступний навіть після взяття в роботу');
+  }
+
+  await executeJiraTransition(issueKey, l1Transition.id, internalCommentText);
+  return { tookInProgress: true };
+}
+
+async function openBulkReturnL1Modal() {
+  const existing = document.getElementById('jira-ai-bulk-l1-overlay');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'jira-ai-bulk-l1-overlay';
+  overlay.className = 'jira-ai-whats-new-overlay';
+
+  overlay.innerHTML = `
+    <div class="jira-ai-whats-new-modal jira-ai-bulk-l1-modal" role="dialog" aria-modal="true" aria-label="Масове повернення заявок на L1">
+      <div class="jira-ai-whats-new-header">
+        <h3>↩️ Масове повернення заявок на L1</h3>
+      </div>
+      <div class="jira-ai-whats-new-body">
+        <div class="jira-ai-assign-section">
+          <label class="jira-ai-assign-label" for="jira-ai-bulk-l1-keys">1. Список заявок (через кому, пробіл або з нового рядка):</label>
+          <textarea id="jira-ai-bulk-l1-keys" class="jira-ai-bulk-l1-textarea" rows="3" placeholder="Наприклад: SD-240481, 240482 240483"></textarea>
+          <div id="jira-ai-bulk-l1-keys-preview" class="jira-ai-assign-preview">Розпізнано заявок: 0</div>
+        </div>
+
+        <div class="jira-ai-assign-section">
+          <label class="jira-ai-assign-label" for="jira-ai-bulk-l1-tpl-search">2. Шаблон внутрішнього коментаря (Тип рішення = L1):</label>
+          <input type="text" id="jira-ai-bulk-l1-tpl-search" class="jira-ai-assign-input" placeholder="Пошук шаблону за назвою, тегом або текстом...">
+          <select id="jira-ai-bulk-l1-tpl-select" class="jira-ai-assign-select" size="5">
+            <option value="" disabled>Завантаження шаблонів L1 з Google Таблиці...</option>
+          </select>
+        </div>
+
+        <div class="jira-ai-assign-section" style="margin-bottom: 0;">
+          <label class="jira-ai-assign-label" for="jira-ai-bulk-l1-comment">3. Внутрішній коментар (можна відредагувати перед відправкою):</label>
+          <textarea id="jira-ai-bulk-l1-comment" class="jira-ai-bulk-l1-textarea" rows="4" placeholder="Оберіть шаблон вище або введіть текст внутрішнього коментаря..."></textarea>
+        </div>
+
+        <div id="jira-ai-bulk-l1-results" class="jira-ai-bulk-l1-results" style="display: none;"></div>
+      </div>
+      <div class="jira-ai-whats-new-footer" style="gap: 8px;">
+        <button type="button" id="jira-ai-bulk-l1-cancel-btn" class="aui-button">Закрити</button>
+        <button type="button" id="jira-ai-bulk-l1-submit-btn" class="aui-button aui-button-primary" disabled>Повернути на L1</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+
+  const keysTextarea = overlay.querySelector('#jira-ai-bulk-l1-keys');
+  const keysPreview = overlay.querySelector('#jira-ai-bulk-l1-keys-preview');
+  const tplSearch = overlay.querySelector('#jira-ai-bulk-l1-tpl-search');
+  const tplSelect = overlay.querySelector('#jira-ai-bulk-l1-tpl-select');
+  const commentTextarea = overlay.querySelector('#jira-ai-bulk-l1-comment');
+  const resultsBox = overlay.querySelector('#jira-ai-bulk-l1-results');
+  const cancelBtn = overlay.querySelector('#jira-ai-bulk-l1-cancel-btn');
+  const submitBtn = overlay.querySelector('#jira-ai-bulk-l1-submit-btn');
+
+  let isSubmitting = false;
+  let l1Templates = [];
+  let filteredTemplates = [];
+
+  const closeModal = () => {
+    if (isSubmitting) return;
+    overlay.remove();
+  };
+
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closeModal();
+  });
+  cancelBtn.onclick = closeModal;
+
+  const updateState = () => {
+    const keys = parseBulkIssueKeys(keysTextarea.value);
+    const hasComment = commentTextarea.value.trim().length > 0;
+
+    if (keys.length === 0) {
+      keysPreview.textContent = 'Розпізнано заявок: 0';
+    } else {
+      const previewSample = keys.slice(0, 6).join(', ');
+      const suffix = keys.length > 6 ? ` ... (+${keys.length - 6})` : '';
+      keysPreview.textContent = `Розпізнано заявок: ${keys.length} (${previewSample}${suffix})`;
+    }
+
+    submitBtn.disabled = isSubmitting || keys.length === 0 || !hasComment;
+    if (!isSubmitting) {
+      submitBtn.textContent = keys.length > 0 ? `Повернути на L1 (${keys.length})` : 'Повернути на L1';
+    }
+  };
+
+  const renderTemplates = (queryText = '') => {
+    const q = queryText.trim().toLowerCase();
+    filteredTemplates = q
+      ? l1Templates.filter(item =>
+          (item.name || '').toLowerCase().includes(q) ||
+          (item.tag || '').toLowerCase().includes(q) ||
+          (item.template || '').toLowerCase().includes(q)
+        )
+      : l1Templates;
+
+    if (filteredTemplates.length === 0) {
+      tplSelect.innerHTML = '<option value="" disabled>Шаблони з Типом рішення = L1 не знайдено</option>';
+      return;
+    }
+
+    tplSelect.innerHTML = filteredTemplates.map((item, idx) => {
+      const prefix = item.tag ? `[${item.tag}] ` : '';
+      const label = `${prefix}${item.name || '(без назви)'}`;
+      return `<option value="${idx}">${escapeTooltipHtml(label)}</option>`;
+    }).join('');
+  };
+
+  keysTextarea.addEventListener('input', updateState);
+  commentTextarea.addEventListener('input', updateState);
+  tplSearch.addEventListener('input', () => renderTemplates(tplSearch.value));
+
+  tplSelect.addEventListener('change', () => {
+    const idx = Number(tplSelect.value);
+    const selected = filteredTemplates[idx];
+    if (selected) {
+      commentTextarea.value = selected.template || '';
+      updateState();
+    }
+  });
+
+  submitBtn.onclick = async () => {
+    if (isSubmitting) return;
+    const keys = parseBulkIssueKeys(keysTextarea.value);
+    const commentText = commentTextarea.value.trim();
+    if (keys.length === 0 || !commentText) return;
+
+    isSubmitting = true;
+    keysTextarea.disabled = true;
+    tplSearch.disabled = true;
+    tplSelect.disabled = true;
+    commentTextarea.disabled = true;
+    cancelBtn.disabled = true;
+    submitBtn.disabled = true;
+
+    resultsBox.style.display = 'block';
+    resultsBox.innerHTML = '⏳ Підготовка...';
+
+    let currentUser = null;
+    try {
+      currentUser = await getCurrentJiraUser();
+    } catch (_) {
+      // Якщо не вдалося отримати користувача, спробуємо перехід без перепризначення
+    }
+
+    let okCount = 0;
+    let tookInProgressCount = 0;
+    const errors = [];
+
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      submitBtn.textContent = `⏳ ${i + 1}/${keys.length}...`;
+      resultsBox.innerHTML = `⏳ Обробка <strong>${escapeTooltipHtml(key)}</strong> (${i + 1} з ${keys.length})...`;
+      try {
+        const res = await returnSingleIssueToL1(key, commentText, currentUser);
+        okCount++;
+        if (res.tookInProgress) tookInProgressCount++;
+        tooltipCache.delete(key);
+      } catch (err) {
+        errors.push(`${key}: ${err.message || 'помилка'}`);
+      }
+    }
+
+    isSubmitting = false;
+    keysTextarea.disabled = false;
+    tplSearch.disabled = false;
+    tplSelect.disabled = false;
+    commentTextarea.disabled = false;
+    cancelBtn.disabled = false;
+    updateState();
+
+    const summaryParts = [
+      `✅ Повернуто на L1: <strong>${okCount}</strong> з ${keys.length}` +
+      (tookInProgressCount > 0 ? ` (з них взято в роботу: ${tookInProgressCount})` : '')
+    ];
+
+    if (errors.length > 0) {
+      summaryParts.push(`<div style="margin-top:6px; color:#de350b;">❌ Помилки (${errors.length}):<br>${errors.map(e => escapeTooltipHtml(e)).join('<br>')}</div>`);
+      resultsBox.innerHTML = summaryParts.join('');
+    } else {
+      resultsBox.innerHTML = summaryParts.join('');
+      showPageActionToast(`✅ Повернуто на L1 заявок: ${okCount}.`, 'success');
+    }
+  };
+
+  updateState();
+  keysTextarea.focus();
+
+  try {
+    if (typeof fetchSheetData !== 'function') {
+      throw new Error('Модуль таблиць (sheets.js) недоступний');
+    }
+    const allRows = await fetchSheetData();
+    l1Templates = allRows.filter(item => {
+      const res = (item.resolution || '').trim().toLowerCase();
+      return (res === 'l1' || /\bl1\b/.test(res)) && (item.template || '').trim().length > 0;
+    });
+    renderTemplates(tplSearch.value);
+  } catch (err) {
+    tplSelect.innerHTML = `<option value="" disabled>${escapeTooltipHtml(err.message || 'Помилка завантаження шаблонів')}</option>`;
+  }
+}
+
+function injectBulkReturnL1HeaderButton() {
+  const existingItem = document.getElementById('jira-ai-bulk-l1-nav-item');
+  if (!enableBulkReturnL1BtnSetting) {
+    if (existingItem) existingItem.remove();
+    return;
+  }
+  if (existingItem) return;
+
+  const primaryNav = document.querySelector('#header .aui-header-primary > ul.aui-nav, #header .aui-header-primary ul.aui-nav');
+  if (!primaryNav) return;
+
+  const li = document.createElement('li');
+  li.id = 'jira-ai-bulk-l1-nav-item';
+  li.className = 'jira-ai-bulk-l1-nav-item';
+
+  const btn = document.createElement('a');
+  btn.id = 'jira-ai-bulk-l1-btn';
+  btn.className = 'jira-ai-bulk-l1-btn';
+  btn.href = '#';
+  btn.title = 'Масове повернення заявок на L1';
+  btn.textContent = '↩️ L1';
+  btn.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openBulkReturnL1Modal();
+  };
+
+  li.appendChild(btn);
+
+  const slaWrapper = document.getElementById('jira-ai-sla-top-badge-wrapper');
+  const createMenu = document.getElementById('create-menu') || document.querySelector('#create-menu');
+
+  if (slaWrapper && slaWrapper.parentNode === primaryNav) {
+    primaryNav.insertBefore(li, slaWrapper.nextSibling);
+  } else if (createMenu && createMenu.parentNode === primaryNav) {
+    primaryNav.insertBefore(li, createMenu.nextSibling);
+  } else {
+    primaryNav.appendChild(li);
+  }
+}
+
 // --- Ініціалізація ---
 const observer = new MutationObserver(() => {
   if (!isExtensionContextValid()) {
@@ -2123,6 +2507,7 @@ const observer = new MutationObserver(() => {
   injectComplexitySelector();
   injectAiEvaluationSelector();
   injectTakeReporterIssuesButtons();
+  injectBulkReturnL1HeaderButton();
   injectBulkPriorityControls();
   validateTicketServiceAndClosing();
   safeStorageGet({ enableIPHighlighting: true, enablePhoneHighlighting: true, enableBarcodeHighlighting: true, enableExtraHighlighting: true, enablePCHighlighting: true }, (items) => {
@@ -2135,6 +2520,7 @@ injectAIButtonIntoDialog();
 injectComplexitySelector();
 injectAiEvaluationSelector();
 injectTakeReporterIssuesButtons();
+injectBulkReturnL1HeaderButton();
 validateTicketServiceAndClosing();
 
 // Перевіряємо налаштування перед запуском

@@ -2178,3 +2178,69 @@ html[data-color-mode="dark"] .jira-ai-bulk-priority-item:hover,
 body.theme-dark .jira-ai-bulk-priority-item:hover {
   background: #2c333a;
 }
+
+/* Кнопка масового повернення на L1 у головному меню (стримана) */
+.jira-ai-bulk-l1-nav-item {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+}
+
+.jira-ai-bulk-l1-btn {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: rgba(255, 255, 255, 0.72) !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 3px !important;
+  line-height: 1.3 !important;
+  text-decoration: none !important;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.jira-ai-bulk-l1-btn:hover {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.18) !important;
+  border-color: rgba(255, 255, 255, 0.35) !important;
+}
+
+.jira-ai-bulk-l1-modal {
+  width: 560px;
+  max-width: 94vw;
+}
+
+.jira-ai-bulk-l1-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid #dfe1e6;
+  border-radius: 4px;
+  font-size: 12px;
+  font-family: inherit;
+  line-height: 1.4;
+  resize: vertical;
+  color: #172b4d;
+  background: #ffffff;
+}
+
+.jira-ai-bulk-l1-textarea:focus {
+  outline: none;
+  border-color: #4c9aff;
+}
+
+.jira-ai-bulk-l1-results {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: #f4f5f7;
+  border: 1px solid #dfe1e6;
+  font-size: 12px;
+  max-height: 140px;
+  overflow-y: auto;
+  line-height: 1.45;
+  color: #172b4d;
+}
