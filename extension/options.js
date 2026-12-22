@@ -107,7 +107,7 @@ function loadOptions() {
     lastServicesCacheUpdate: 0,
     servicesCacheError: '',
     // Значення за замовчуванням для міток ВПЗ (Новий фронт / АРМ ВЗ)
-    enableNewFrontBadge: true,
+    enableNewFrontBadge: false,
     newFrontCsvUrl: DEFAULT_NEW_FRONT_CSV_URL,
     cachedNewFrontStats: null,
     lastNewFrontCacheUpdate: 0,
@@ -161,7 +161,7 @@ function loadOptions() {
     toggleSlaFields(items.enableSlaTracking);
 
     // Поля міток ВПЗ (Новий фронт / АРМ ВЗ)
-    document.getElementById('enableNewFrontBadge').checked = items.enableNewFrontBadge !== false;
+    document.getElementById('enableNewFrontBadge').checked = Boolean(items.enableNewFrontBadge);
     document.getElementById('newFrontCsvUrl').value = items.newFrontCsvUrl || DEFAULT_NEW_FRONT_CSV_URL;
     renderNewFrontCacheInfo(items.cachedNewFrontStats, items.lastNewFrontCacheUpdate, items.newFrontCacheError);
   });

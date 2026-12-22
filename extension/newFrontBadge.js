@@ -13,7 +13,7 @@
     defaultCsvUrl: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSXqGQGGayPzNjjBM0xIaC99ZEHZj4FmHVoTHStqZ98U1EWVWoX8T7ZwAl_39YOCwfy-1748Sqn2WdU/pub?gid=121663815&single=true&output=csv'
   };
 
-  let enabled = true;
+  let enabled = false;
   let newFrontMap = {};
   let requestedInitialSync = false;
   let currentIssueFetchKey = null;
@@ -325,12 +325,12 @@
   function loadStateAndRun() {
     if (!isContextValid()) return;
     chrome.storage.local.get({
-      enableNewFrontBadge: true,
+      enableNewFrontBadge: false,
       cachedNewFrontMap: {},
       newFrontCsvUrl: NF_CONFIG.defaultCsvUrl
     }, (items) => {
       if (!isContextValid()) return;
-      enabled = items.enableNewFrontBadge !== false;
+      enabled = Boolean(items.enableNewFrontBadge);
       newFrontMap = items.cachedNewFrontMap || {};
 
       if (enabled && Object.keys(newFrontMap).length === 0 && !requestedInitialSync) {
@@ -357,7 +357,7 @@
         if (area !== 'local') return;
         let shouldRefresh = false;
         if (changes.enableNewFrontBadge) {
-          enabled = changes.enableNewFrontBadge.newValue !== false;
+          enabled = Boolean(changes.enableNewFrontBadge.newValue);
           shouldRefresh = true;
         }
         if (changes.cachedNewFrontMap) {
