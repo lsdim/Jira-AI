@@ -1,18 +1,21 @@
 // background.js
 
 const ALARM_NAME = 'refreshSheetsCache';
+const DEFAULT_NEW_FRONT_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSXqGQGGayPzNjjBM0xIaC99ZEHZj4FmHVoTHStqZ98U1EWVWoX8T7ZwAl_39YOCwfy-1748Sqn2WdU/pub?gid=121663815&single=true&output=csv';
 
 // Ініціалізація при встановленні
 chrome.runtime.onInstalled.addListener(() => {
   setupAlarm();
   updateCache();
   updateServicesCache();
+  updateNewFrontCache();
 });
 
 // Ініціалізація при старті браузера
 chrome.runtime.onStartup.addListener(() => {
   setupAlarm();
   updateServicesCache();
+  updateNewFrontCache();
 });
 
 // Налаштування будильника на кожні 60 хвилин
@@ -25,6 +28,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM_NAME) {
     updateCache();
     updateServicesCache();
+    updateNewFrontCache();
   }
 });
 
@@ -168,6 +172,213 @@ async function updateServicesCache() {
   }
 }
 
+// Повноцінний парсер рядків CSV (з урахуванням лапок та переносів рядків усередині полів)
+function parseCsvRows(csvText) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < csvText.length; i++) {
+    const ch = csvText[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (csvText[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r') {
+      if (csvText[i + 1] === '\n') i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else if (ch === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+
+  return rows;
+}
+
+function normalizeNfDate(rawDate) {
+  const match = String(rawDate || '').trim().match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  if (!match) return '';
+  const dd = match[1].padStart(2, '0');
+  const mm = match[2].padStart(2, '0');
+  return `${dd}.${mm}.${match[3]}`;
+}
+
+function normalizePostIndex(raw) {
+  const cleaned = String(raw || '').trim();
+  if (/^\d{4,5}$/.test(cleaned)) {
+    return cleaned.padStart(5, '0');
+  }
+  return '';
+}
+
+// Парсинг таблиці переходу ВПЗ на Новий фронт
+// Формат запису в мапі: { [index]: [isNewFront (1|0), plannedDate ('DD.MM.YYYY' | '')] }
+function parseNewFrontFromCsv(csvText) {
+  if (!csvText) return { map: {}, stats: { total: 0, newFront: 0, armVz: 0 } };
+  const rows = parseCsvRows(csvText.replace(/^\uFEFF/, ''));
+  if (rows.length === 0) return { map: {}, stats: { total: 0, newFront: 0, armVz: 0 } };
+
+  // Знаходимо рядок заголовків (де є "Індекс") та рядок дат черг
+  let headerRowIdx = -1;
+  let dateRowIdx = -1;
+  let indexCol = 4; // За замовчуванням 5-й стовпчик (0-based: 4)
+  let launchedCol = -1;
+
+  const scanLimit = Math.min(rows.length, 15);
+  for (let r = 0; r < scanLimit; r++) {
+    const row = rows[r];
+    if (headerRowIdx === -1) {
+      const foundIdx = row.findIndex(cell => /^індекс$/i.test(String(cell || '').trim()));
+      if (foundIdx !== -1) {
+        headerRowIdx = r;
+        indexCol = foundIdx;
+        launchedCol = row.findIndex(cell => /нф\s*вже\s*запустили/i.test(String(cell || '').trim()));
+      }
+    }
+    if (dateRowIdx === -1) {
+      const dateCount = row.filter(cell => /^\d{1,2}\.\d{1,2}\.\d{4}$/.test(String(cell || '').trim())).length;
+      if (dateCount >= 2) {
+        dateRowIdx = r;
+      }
+    }
+  }
+
+  // Визначаємо колонки черг і відповідні дати переходу
+  const queueCols = [];
+  const headerRow = headerRowIdx !== -1 ? rows[headerRowIdx] : [];
+  const dateRow = dateRowIdx !== -1 ? rows[dateRowIdx] : [];
+  const maxCols = Math.max(headerRow.length, dateRow.length);
+
+  for (let c = 0; c < maxCols; c++) {
+    const headerVal = String(headerRow[c] || '').trim();
+    const dateVal = normalizeNfDate(dateRow[c]);
+    if (/черга/i.test(headerVal) || (dateVal && !/навчання/i.test(headerVal))) {
+      queueCols.push({ col: c, date: dateVal });
+    }
+  }
+
+  const dataStartRow = headerRowIdx !== -1 ? headerRowIdx + 1 : (dateRowIdx !== -1 ? dateRowIdx + 1 : 0);
+  const map = {};
+  let newFront = 0;
+  let armVz = 0;
+
+  for (let r = dataStartRow; r < rows.length; r++) {
+    const row = rows[r];
+    if (!row || row.length <= indexCol) continue;
+
+    const postIndex = normalizePostIndex(row[indexCol]);
+    if (!postIndex) continue;
+
+    let plannedDate = '';
+    for (let q = 0; q < queueCols.length; q++) {
+      const { col, date } = queueCols[q];
+      const cellVal = String(row[col] || '').trim();
+      if (/^(так|yes|1|\+|✓)$/i.test(cellVal)) {
+        if (date) {
+          plannedDate = date;
+          break;
+        }
+      }
+    }
+
+    const launchedVal = launchedCol !== -1 ? String(row[launchedCol] || '').trim() : '';
+    const isNewFront = /^(так|yes|1|\+|✓)$/i.test(launchedVal) ? 1 : 0;
+
+    // Якщо рядок дублюється, не затираємо статус "Новий фронт" старим
+    const prev = map[postIndex];
+    if (!prev || (isNewFront === 1 && prev[0] === 0)) {
+      map[postIndex] = [isNewFront, plannedDate || (prev ? prev[1] : '')];
+    } else if (!prev[1] && plannedDate) {
+      map[postIndex] = [prev[0], plannedDate];
+    }
+  }
+
+  const keys = Object.keys(map);
+  for (let i = 0; i < keys.length; i++) {
+    if (map[keys[i]][0] === 1) newFront++;
+    else armVz++;
+  }
+
+  return {
+    map,
+    stats: {
+      total: keys.length,
+      newFront,
+      armVz
+    }
+  };
+}
+
+// Оновлення кешу ВПЗ (Новий фронт / АРМ ВЗ) із Google Таблиці
+async function updateNewFrontCache() {
+  const storage = await chrome.storage.local.get({ newFrontCsvUrl: DEFAULT_NEW_FRONT_CSV_URL });
+  const targetUrl = (storage.newFrontCsvUrl || DEFAULT_NEW_FRONT_CSV_URL).trim();
+  const csvUrl = buildCsvUrl(targetUrl);
+  if (!csvUrl) {
+    await chrome.storage.local.set({ newFrontCacheError: 'Некоректний URL таблиці НФ / АРМ ВЗ' });
+    return { ok: false, error: 'Некоректний URL таблиці НФ / АРМ ВЗ' };
+  }
+
+  try {
+    const response = await fetch(csvUrl, { cache: 'no-store' });
+    if (!response.ok) {
+      const errMsg = `HTTP ${response.status}`;
+      await chrome.storage.local.set({ newFrontCacheError: errMsg });
+      return { ok: false, error: errMsg };
+    }
+    const text = await response.text();
+    const { map, stats } = parseNewFrontFromCsv(text);
+    if (stats.total === 0) {
+      const errMsg = 'У таблиці не знайдено жодного індексу ВПЗ';
+      await chrome.storage.local.set({ newFrontCacheError: errMsg });
+      return { ok: false, error: errMsg };
+    }
+
+    await chrome.storage.local.set({
+      cachedNewFrontMap: map,
+      cachedNewFrontStats: stats,
+      lastNewFrontCacheUpdate: Date.now(),
+      newFrontCacheError: ''
+    });
+    console.log(`Background: Кеш НФ/АРМ оновлено (Всього: ${stats.total}, НФ: ${stats.newFront}, АРМ: ${stats.armVz}).`);
+    return { ok: true, stats };
+  } catch (e) {
+    const errMsg = e.message || 'Помилка завантаження';
+    console.error('Background: Помилка оновлення кешу НФ/АРМ:', e);
+    await chrome.storage.local.set({ newFrontCacheError: errMsg });
+    return { ok: false, error: errMsg };
+  }
+}
+
 // Слухаємо зміни в налаштуваннях (якщо змінили URL - відразу оновлюємо)
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
@@ -177,12 +388,19 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.servicesCsvUrl || (changes.enableServiceValidation && changes.enableServiceValidation.newValue === true)) {
     updateServicesCache();
   }
+  if (changes.newFrontCsvUrl || (changes.enableNewFrontBadge && changes.enableNewFrontBadge.newValue === true)) {
+    updateNewFrontCache();
+  }
 });
 
 // Запит на примусове оновлення зі сторінки параметрів
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.action === 'refreshServicesCache') {
     updateServicesCache().then(sendResponse);
+    return true;
+  }
+  if (msg?.action === 'refreshNewFrontCache') {
+    updateNewFrontCache().then(sendResponse);
     return true;
   }
 });

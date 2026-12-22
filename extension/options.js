@@ -1,5 +1,7 @@
 // options.js
 
+const DEFAULT_NEW_FRONT_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSXqGQGGayPzNjjBM0xIaC99ZEHZj4FmHVoTHStqZ98U1EWVWoX8T7ZwAl_39YOCwfy-1748Sqn2WdU/pub?gid=121663815&single=true&output=csv';
+
 // Логіка закладок
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.onclick = () => {
@@ -46,7 +48,10 @@ document.getElementById('save').onclick = () => {
     enableSlaTopBadge: document.getElementById('enableSlaTopBadge').checked,
     // Налаштування перевірки сервісів
     enableServiceValidation: document.getElementById('enableServiceValidation').checked,
-    servicesCsvUrl: document.getElementById('servicesCsvUrl').value.trim()
+    servicesCsvUrl: document.getElementById('servicesCsvUrl').value.trim(),
+    // Налаштування міток ВПЗ (Новий фронт / АРМ ВЗ)
+    enableNewFrontBadge: document.getElementById('enableNewFrontBadge').checked,
+    newFrontCsvUrl: document.getElementById('newFrontCsvUrl').value.trim() || DEFAULT_NEW_FRONT_CSV_URL
   };
 
   chrome.storage.local.set(settings, () => {
@@ -100,7 +105,13 @@ function loadOptions() {
     servicesCsvUrl: '',
     cachedAllowedServices: null,
     lastServicesCacheUpdate: 0,
-    servicesCacheError: ''
+    servicesCacheError: '',
+    // Значення за замовчуванням для міток ВПЗ (Новий фронт / АРМ ВЗ)
+    enableNewFrontBadge: true,
+    newFrontCsvUrl: DEFAULT_NEW_FRONT_CSV_URL,
+    cachedNewFrontStats: null,
+    lastNewFrontCacheUpdate: 0,
+    newFrontCacheError: ''
   }, (items) => {
     document.getElementById('apiKey').value = items.geminiApiKey;
     document.getElementById('prompt').value = items.userPrompt || window.DEFAULT_PROMPT || '';
@@ -148,6 +159,11 @@ function loadOptions() {
 
     // Оновлюємо активність полів при завантаженні
     toggleSlaFields(items.enableSlaTracking);
+
+    // Поля міток ВПЗ (Новий фронт / АРМ ВЗ)
+    document.getElementById('enableNewFrontBadge').checked = items.enableNewFrontBadge !== false;
+    document.getElementById('newFrontCsvUrl').value = items.newFrontCsvUrl || DEFAULT_NEW_FRONT_CSV_URL;
+    renderNewFrontCacheInfo(items.cachedNewFrontStats, items.lastNewFrontCacheUpdate, items.newFrontCacheError);
   });
 }
 
@@ -259,10 +275,71 @@ document.getElementById('refreshServicesBtn').addEventListener('click', () => {
   refreshServicesCacheFromUI();
 });
 
+function renderNewFrontCacheInfo(stats, lastUpdate, cacheError) {
+  const statusEl = document.getElementById('newFrontCacheStatus');
+  if (!statusEl) return;
+  const hasStats = stats && typeof stats.total === 'number' && stats.total > 0;
+
+  if (cacheError) {
+    statusEl.style.color = '#bf2600';
+    statusEl.textContent = hasStats
+      ? `⚠️ Помилка: ${cacheError} (кеш: ${stats.total} ВПЗ)`
+      : `⚠️ Помилка оновлення: ${cacheError}`;
+  } else if (hasStats && lastUpdate) {
+    statusEl.style.color = '#006644';
+    const dt = new Date(lastUpdate).toLocaleString('uk-UA');
+    statusEl.textContent = `✅ ВПЗ: ${stats.total} (НФ: ${stats.newFront}, АРМ: ${stats.armVz}) • Оновлено: ${dt}`;
+  } else {
+    statusEl.style.color = '#6b778c';
+    statusEl.textContent = 'Дані ще не завантажено. Натисніть «Оновити».';
+  }
+}
+
+function refreshNewFrontCacheFromUI() {
+  const refreshBtn = document.getElementById('refreshNewFrontBtn');
+  const statusEl = document.getElementById('newFrontCacheStatus');
+  const urlVal = document.getElementById('newFrontCsvUrl').value.trim() || DEFAULT_NEW_FRONT_CSV_URL;
+
+  if (refreshBtn) {
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = '⏳...';
+  }
+  if (statusEl) {
+    statusEl.style.color = '#6b778c';
+    statusEl.textContent = 'Завантаження таблиці ВПЗ...';
+  }
+
+  chrome.storage.local.set({ newFrontCsvUrl: urlVal }, () => {
+    chrome.runtime.sendMessage({ action: 'refreshNewFrontCache' }, (resp) => {
+      if (refreshBtn) {
+        refreshBtn.disabled = false;
+        refreshBtn.textContent = '🔄 Оновити';
+      }
+      if (chrome.runtime.lastError || !resp?.ok) {
+        const errMsg = chrome.runtime.lastError?.message || resp?.error || 'Не вдалося оновити';
+        chrome.storage.local.get({ cachedNewFrontStats: null, lastNewFrontCacheUpdate: 0 }, (items) => {
+          renderNewFrontCacheInfo(items.cachedNewFrontStats, items.lastNewFrontCacheUpdate, errMsg);
+        });
+        return;
+      }
+      renderNewFrontCacheInfo(resp.stats, Date.now(), '');
+    });
+  });
+}
+
+document.getElementById('refreshNewFrontBtn').addEventListener('click', () => {
+  refreshNewFrontCacheFromUI();
+});
+
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && (changes.cachedAllowedServices || changes.lastServicesCacheUpdate || changes.servicesCacheError)) {
     chrome.storage.local.get({ cachedAllowedServices: null, lastServicesCacheUpdate: 0, servicesCacheError: '' }, (items) => {
       renderServicesCacheInfo(items.cachedAllowedServices, items.lastServicesCacheUpdate, items.servicesCacheError);
+    });
+  }
+  if (area === 'local' && (changes.cachedNewFrontStats || changes.lastNewFrontCacheUpdate || changes.newFrontCacheError)) {
+    chrome.storage.local.get({ cachedNewFrontStats: null, lastNewFrontCacheUpdate: 0, newFrontCacheError: '' }, (items) => {
+      renderNewFrontCacheInfo(items.cachedNewFrontStats, items.lastNewFrontCacheUpdate, items.newFrontCacheError);
     });
   }
 });

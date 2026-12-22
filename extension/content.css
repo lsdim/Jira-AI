@@ -2244,3 +2244,88 @@ body.theme-dark .jira-ai-bulk-priority-item:hover {
   line-height: 1.45;
   color: #172b4d;
 }
+
+/* Мітки ВПЗ: Новий фронт / АРМ ВЗ */
+.jira-ai-nf-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.3px;
+  vertical-align: middle;
+  white-space: nowrap;
+  cursor: help;
+  user-select: none;
+}
+
+.jira-ai-nf-badge--new {
+  background-color: #e3fcef;
+  color: #006644;
+  border: 1px solid #79f2c0;
+}
+
+.jira-ai-nf-badge--arm {
+  background-color: #fffae6;
+  color: #974f0c;
+  border: 1px solid #ffe380;
+}
+
+/* Легка кольорова смуга зліва рядка черги (не заважає SLA-підсвітці) */
+tr.jira-ai-nf-row-newfront > td:first-child {
+  box-shadow: inset 3px 0 0 #00875a;
+}
+
+tr.jira-ai-nf-row-arm > td:first-child {
+  box-shadow: inset 3px 0 0 #ff991f;
+}
+
+/* Інформаційна плашка на сторінці відкритої заявки */
+.jira-ai-nf-issue-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  margin-bottom: 4px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.jira-ai-nf-issue-banner--new {
+  background-color: #e3fcef;
+  color: #006644;
+  border: 1px solid #79f2c0;
+}
+
+.jira-ai-nf-issue-banner--arm {
+  background-color: #fffae6;
+  color: #974f0c;
+  border: 1px solid #ffe380;
+}
+
+.jira-ai-nf-issue-banner-icon {
+  font-size: 12px;
+  line-height: 1;
+}
+
+/* Темна тема Jira */
+html[data-color-mode="dark"] .jira-ai-nf-badge--new,
+html[data-color-mode="dark"] .jira-ai-nf-issue-banner--new {
+  background-color: rgba(54, 179, 126, 0.18);
+  color: #79f2c0;
+  border-color: rgba(121, 242, 192, 0.4);
+}
+
+html[data-color-mode="dark"] .jira-ai-nf-badge--arm,
+html[data-color-mode="dark"] .jira-ai-nf-issue-banner--arm {
+  background-color: rgba(255, 153, 31, 0.18);
+  color: #ffc400;
+  border-color: rgba(255, 196, 0, 0.4);
+}
