@@ -31,6 +31,8 @@ document.getElementById('save').onclick = () => {
     enableTacticalRmm: document.getElementById('enableTacticalRmm').checked,
     tacticalRmmPrefix: document.getElementById('tacticalRmmPrefix').value.trim(),
     enableVpzAvailability: document.getElementById('enableVpzAvailability').checked,
+    zabbixUrl: document.getElementById('zabbixUrl').value.trim() || 'http://10.255.122.161/zabbix/api_jsonrpc.php',
+    zabbixToken: document.getElementById('zabbixToken').value.trim(),
     // Нові налаштування оформлення
     enableGreeting: document.getElementById('enableGreeting').checked,
     greetingText: document.getElementById('greetingText').value,
@@ -87,6 +89,8 @@ function loadOptions() {
     enableTacticalRmm: true,
     tacticalRmmPrefix: 'https://50-tactical-rmm-a.ukrposhta.loc/c/',
     enableVpzAvailability: true,
+    zabbixUrl: 'http://10.255.122.161/zabbix/api_jsonrpc.php',
+    zabbixToken: '',
     enableGreeting: true,
     greetingText: 'Добрий день',
     enableConsultNote: true,
@@ -132,6 +136,8 @@ function loadOptions() {
     document.getElementById('enableTacticalRmm').checked = items.enableTacticalRmm !== false;
     document.getElementById('tacticalRmmPrefix').value = items.tacticalRmmPrefix || 'https://50-tactical-rmm-a.ukrposhta.loc/c/';
     document.getElementById('enableVpzAvailability').checked = items.enableVpzAvailability !== false;
+    document.getElementById('zabbixUrl').value = items.zabbixUrl || 'http://10.255.122.161/zabbix/api_jsonrpc.php';
+    document.getElementById('zabbixToken').value = items.zabbixToken || '';
     
     document.getElementById('enableGreeting').checked = items.enableGreeting;
     document.getElementById('greetingText').value = items.greetingText;

@@ -444,4 +444,229 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     }
     return true;
   }
+  if (msg?.action === 'checkZabbixVpz') {
+    checkZabbixVpz(msg.postIndex, msg.daysHistory || 7).then(sendResponse);
+    return true;
+  }
 });
+
+const DEFAULT_ZABBIX_URL = 'http://10.255.122.161/zabbix/api_jsonrpc.php';
+
+async function zabbixRpcCall(url, token, method, params, reqId = 1) {
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json-rpc'
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      method,
+      params,
+      auth: token,
+      id: reqId
+    }),
+    cache: 'no-store'
+  });
+  if (!resp.ok) {
+    throw new Error(`Zabbix HTTP ${resp.status}`);
+  }
+  const data = await resp.json();
+  if (data?.error) {
+    throw new Error(data.error.data || data.error.message || 'Zabbix API error');
+  }
+  return data?.result;
+}
+
+async function checkZabbixVpz(postIndex, daysHistory = 7) {
+  const cleanIndex = String(postIndex || '').trim();
+  if (!cleanIndex) {
+    return { ok: false, error: 'Не вказано індекс ВПЗ' };
+  }
+
+  const storage = await chrome.storage.local.get({
+    zabbixUrl: DEFAULT_ZABBIX_URL,
+    zabbixToken: ''
+  });
+  const zabbixUrl = (storage.zabbixUrl || DEFAULT_ZABBIX_URL).trim();
+  const zabbixToken = (storage.zabbixToken || '').trim();
+
+  if (!zabbixToken) {
+    return { ok: false, skipped: true, reason: 'no_token' };
+  }
+
+  // Перевіряємо дозвіл на домен Zabbix (актуально для Firefox MV3)
+  try {
+    const u = new URL(zabbixUrl);
+    const originPattern = `${u.origin}/*`;
+    if (chrome.permissions?.contains) {
+      const granted = await new Promise((resolve) => {
+        chrome.permissions.contains({ origins: [originPattern] }, resolve);
+      });
+      if (!granted) {
+        return {
+          ok: false,
+          needsPermission: true,
+          error: `Не надано дозвіл на доступ до ${u.origin}. Увімкніть його в about:addons → Jira AI Helper → Дозволи.`
+        };
+      }
+    }
+  } catch (_) {
+    return { ok: false, error: 'Некоректний URL Zabbix API' };
+  }
+
+  try {
+    const hosts = await zabbixRpcCall(zabbixUrl, zabbixToken, 'host.get', {
+      search: { name: cleanIndex },
+      output: ['hostid', 'host', 'name', 'status'],
+      selectInterfaces: ['ip', 'dns', 'type'],
+      selectGroups: ['name']
+    }, 1) || [];
+
+    if (hosts.length === 0) {
+      return { ok: false, notFound: true, error: `Хост для ВПЗ ${cleanIndex} не знайдено у Zabbix` };
+    }
+
+    hosts.sort((a, b) => {
+      const aWan = /-WAN/i.test(a.name || '') ? 0 : 1;
+      const bWan = /-WAN/i.test(b.name || '') ? 0 : 1;
+      if (aWan !== bWan) return aWan - bWan;
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    });
+    const host = hosts[0];
+    const hostid = host.hostid;
+    const hostname = host.name || host.host;
+    const wanIp = (host.interfaces || []).find(i => i.ip)?.ip || '';
+
+    const timeFrom = Math.floor(Date.now() / 1000) - Math.max(1, Number(daysHistory) || 7) * 86400;
+
+    const [items, triggers, events] = await Promise.all([
+      zabbixRpcCall(zabbixUrl, zabbixToken, 'item.get', {
+        hostids: hostid,
+        output: ['itemid', 'name', 'key_', 'lastvalue', 'lastclock']
+      }, 2).then(r => r || []),
+      zabbixRpcCall(zabbixUrl, zabbixToken, 'trigger.get', {
+        hostids: hostid,
+        output: ['triggerid', 'description', 'priority', 'value', 'lastchange'],
+        expandDescription: 1
+      }, 3).then(r => r || []),
+      zabbixRpcCall(zabbixUrl, zabbixToken, 'event.get', {
+        hostids: hostid,
+        output: ['eventid', 'name', 'value', 'clock', 'severity'],
+        time_from: timeFrom,
+        sortfield: ['clock', 'eventid'],
+        sortorder: 'ASC',
+        limit: 200
+      }, 4).then(r => r || [])
+    ]);
+
+    let pingVal = null;
+    let lossVal = null;
+    let rttVal = null;
+    let uptimeSec = null;
+    let vlan30Ip = '';
+    let vlan30Name = '';
+
+    for (const it of items) {
+      const k = it.key_ || '';
+      const val = String(it.lastvalue ?? '').trim();
+
+      if (k.startsWith('icmpping[') && !k.includes('TUN') && !k.includes('ISP')) {
+        pingVal = val;
+      } else if (k.includes('icmppingloss')) {
+        lossVal = val;
+      } else if (k.includes('icmppingsec')) {
+        rttVal = val;
+      } else if (k.includes('system.uptime') && val) {
+        const sec = parseInt(val, 10);
+        if (!Number.isNaN(sec) && sec > 0) uptimeSec = sec;
+      } else if (k.includes('ipv4.if.name')) {
+        const ipMatch = k.match(/\[([\d.]+)\]/);
+        if (ipMatch && ipMatch[1].startsWith('10.') && /^(vlanif30|vlan30)$/i.test(val)) {
+          vlan30Ip = ipMatch[1];
+          vlan30Name = val;
+        }
+      }
+    }
+
+    const isOnline = pingVal === '1';
+    const lossPercent = lossVal !== null && lossVal !== '' && !Number.isNaN(Number(lossVal)) ? Number(lossVal) : null;
+    const rttMs = rttVal !== null && rttVal !== '' && !Number.isNaN(Number(rttVal)) ? Math.round(Number(rttVal) * 1000 * 10) / 10 : null;
+
+    // Тривалість поточного стану за тригером ICMP ping
+    let statusSinceSec = null;
+    let statusDurationSec = null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    for (const t of triggers) {
+      if (String(t.description || '').includes('не відповідає на ICMP ping')) {
+        const lc = parseInt(t.lastchange || '0', 10);
+        if (lc > 0 && nowSec >= lc) {
+          statusSinceSec = lc;
+          statusDurationSec = nowSec - lc;
+        }
+        break;
+      }
+    }
+
+    // Парсимо події відключень (аналогічно zabbix_service.py)
+    const connEvents = events.filter(e => {
+      const n = String(e.name || '').toLowerCase();
+      return n.includes('icmp') || n.includes('ping') || n.includes('isp') || n.includes('3g');
+    });
+
+    const outages = [];
+    const activeMap = new Map();
+    for (const e of connEvents) {
+      const name = String(e.name || '');
+      const val = String(e.value || '');
+      const clock = parseInt(e.clock || '0', 10);
+      if (!clock) continue;
+
+      if (val === '1') {
+        activeMap.set(name, { name, startSec: clock });
+      } else if (val === '0' && activeMap.has(name)) {
+        const prob = activeMap.get(name);
+        activeMap.delete(name);
+        outages.push({
+          name,
+          startIso: new Date(prob.startSec * 1000).toISOString(),
+          endIso: new Date(clock * 1000).toISOString(),
+          durationSec: Math.max(0, clock - prob.startSec),
+          isActive: false
+        });
+      }
+    }
+
+    for (const prob of activeMap.values()) {
+      outages.push({
+        name: prob.name,
+        startIso: new Date(prob.startSec * 1000).toISOString(),
+        endIso: null,
+        durationSec: Math.max(0, nowSec - prob.startSec),
+        isActive: true
+      });
+    }
+
+    outages.sort((a, b) => new Date(b.startIso).getTime() - new Date(a.startIso).getTime());
+
+    return {
+      ok: true,
+      data: {
+        hostid,
+        hostname,
+        wanIp,
+        routerIp: vlan30Ip || wanIp,
+        routerIfName: vlan30Name || (wanIp ? 'WAN' : ''),
+        isOnline,
+        lossPercent,
+        rttMs,
+        uptimeSec,
+        statusSinceIso: statusSinceSec ? new Date(statusSinceSec * 1000).toISOString() : '',
+        statusDurationSec,
+        outages
+      }
+    };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Помилка запиту до Zabbix' };
+  }
+}

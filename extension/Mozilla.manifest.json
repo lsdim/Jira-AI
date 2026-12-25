@@ -4,10 +4,14 @@
   "version": "1.13",
   "description": "Автоматизація закриття заявок Jira за допомогою Gemini AI",
   "permissions": ["storage", "alarms"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self';"
+  },
   "host_permissions": [
     "https://jira.ukrposhta.loc/*",
     "https://docs.google.com/spreadsheets/*",
-    "https://api.50-tactical-rmm-a.ukrposhta.loc/*"
+    "https://api.50-tactical-rmm-a.ukrposhta.loc/*",
+    "http://10.255.122.161/*"
   ],
   "action": {
     "default_popup": "options.html"

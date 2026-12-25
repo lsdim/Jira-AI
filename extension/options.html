@@ -440,6 +440,17 @@
       <p style="font-size: 11px; color: #6b778c;">
         Додає у відкритій заявці кнопку перевірки стану ВПЗ та всіх ПК зараз і на момент подачі заявки.
       </p>
+      <div class="field-group" style="margin-top: 8px;">
+        <label for="zabbixUrl" style="font-size: 10px; color: #6b778c;">URL Zabbix API:</label>
+        <input type="text" id="zabbixUrl" placeholder="http://10.255.122.161/zabbix/api_jsonrpc.php" style="font-size: 12px; height: 30px;">
+      </div>
+      <div class="field-group" style="margin-top: -6px;">
+        <label for="zabbixToken" style="font-size: 10px; color: #6b778c;">Токен доступу до Zabbix API:</label>
+        <input type="password" id="zabbixToken" placeholder="Вставте API-токен Zabbix..." style="font-size: 12px; height: 30px;">
+        <div style="font-size: 10px; color: #6b778c; margin-top: 4px;">
+          Якщо токен не вказано, перевірка виконуватиметься лише по Tactical RMM (без Zabbix).
+        </div>
+      </div>
     </div>
 
     <div class="footer">

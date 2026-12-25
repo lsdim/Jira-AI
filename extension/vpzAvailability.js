@@ -287,43 +287,136 @@
     };
   }
 
+  async function fetchZabbixVpz(postIndex, daysHistory = 7) {
+    return new Promise((resolve) => {
+      if (!isContextValid()) {
+        resolve({ ok: false, error: 'Контекст розширення оновлено. Перезавантажте сторінку.' });
+        return;
+      }
+      chrome.runtime.sendMessage({ action: 'checkZabbixVpz', postIndex, daysHistory }, (resp) => {
+        if (chrome.runtime.lastError) {
+          resolve({ ok: false, error: chrome.runtime.lastError.message || 'Помилка зв’язку з фоновим скриптом' });
+          return;
+        }
+        resolve(resp || { ok: false, error: 'Порожня відповідь від Zabbix' });
+      });
+    });
+  }
+
+  function resolveStateAtCreatedFromZabbix(createdIso, zabbixOutages) {
+    if (!createdIso) {
+      return { status: 'unknown', label: 'Дата створення невідома', detail: '', source: 'Zabbix' };
+    }
+    const createdMs = new Date(createdIso).getTime();
+    if (Number.isNaN(createdMs)) {
+      return { status: 'unknown', label: 'Некоректна дата створення', detail: '', source: 'Zabbix' };
+    }
+
+    const outages = Array.isArray(zabbixOutages) ? zabbixOutages : [];
+    for (const o of outages) {
+      const startMs = o?.startIso ? new Date(o.startIso).getTime() : NaN;
+      const endMs = o?.endIso ? new Date(o.endIso).getTime() : Date.now();
+      if (!Number.isNaN(startMs) && createdMs >= startMs && createdMs <= endMs) {
+        const endText = o.isActive ? 'триває досі' : formatDateTime(o.endIso);
+        return {
+          status: 'offline',
+          label: 'Офлайн у момент подачі',
+          detail: `Zabbix: ${o.name || 'збій'} • ${formatDateTime(o.startIso)} → ${endText} (${formatDuration(o.durationSec)})`,
+          source: 'Zabbix'
+        };
+      }
+    }
+
+    for (const o of outages) {
+      if (o?.endIso) {
+        const endMs = new Date(o.endIso).getTime();
+        const diffSec = (createdMs - endMs) / 1000;
+        if (!Number.isNaN(endMs) && diffSec >= 0 && diffSec <= 3600) {
+          const minsAgo = Math.round(diffSec / 60);
+          return {
+            status: 'warning',
+            label: `Збій завершився за ${minsAgo} хв до подачі`,
+            detail: `Zabbix: ${o.name || 'збій'} • ${formatDateTime(o.startIso)} → ${formatDateTime(o.endIso)} (${formatDuration(o.durationSec)})`,
+            source: 'Zabbix'
+          };
+        }
+      }
+    }
+
+    return {
+      status: 'online',
+      label: 'Онлайн у момент подачі',
+      detail: 'У Zabbix збоїв/обривів на момент подачі заявки не зафіксовано.',
+      source: 'Zabbix'
+    };
+  }
+
   function renderResultsPanel(panel, payload) {
-    const { ctx, siteState, pcsRows, regionTotal, createdStatus } = payload;
-    const badge = renderCurrentStateBadge(siteState);
+    const { ctx, siteState, pcsRows, regionTotal, createdStatus, zabbixRes, rmmError } = payload;
+    const zData = zabbixRes?.ok ? zabbixRes.data : null;
+
+    let noticeHtml = '';
+    if (zabbixRes?.skipped && zabbixRes?.reason === 'no_token') {
+      noticeHtml += `
+        <div class="jira-ai-vpz-notice jira-ai-vpz-notice--info">
+          ℹ️ Токен Zabbix не вказано в налаштуваннях — перевірка виконана лише по Tactical RMM. Вкажіть токен у <strong>Параметрах → Загальні</strong>.
+        </div>
+      `;
+    } else if (zabbixRes && !zabbixRes.ok && zabbixRes.error) {
+      noticeHtml += `
+        <div class="jira-ai-vpz-notice jira-ai-vpz-notice--warn">
+          ⚠️ Zabbix: ${escapeHtml(zabbixRes.error)}
+        </div>
+      `;
+    }
+    if (rmmError) {
+      noticeHtml += `
+        <div class="jira-ai-vpz-notice jira-ai-vpz-notice--warn">
+          ⚠️ Tactical RMM: ${escapeHtml(rmmError)}
+        </div>
+      `;
+    }
+
+    let zabbixCardHtml = '';
+    if (zData) {
+      const zCls = zData.isOnline ? 'online' : 'offline';
+      const zIcon = zData.isOnline ? '🟢' : '🔴';
+      const zDur = zData.statusDurationSec ? ` (${formatDuration(zData.statusDurationSec)})` : '';
+      const metricsParts = [];
+      if (zData.rttMs !== null) metricsParts.push(`RTT: ${zData.rttMs} мс`);
+      if (zData.lossPercent !== null) metricsParts.push(`Втрати: ${zData.lossPercent}%`);
+      if (zData.uptimeSec) metricsParts.push(`Uptime: ${formatDuration(zData.uptimeSec)}`);
+
+      const routerIpHtml = zData.routerIp
+        ? `<div class="jira-ai-vpz-router-ip">IP роутера (${escapeHtml(zData.routerIfName || 'IP')}): <span class="ai-ip-highlight" title="Копіювати IP">${escapeHtml(zData.routerIp)}</span></div>`
+        : '';
+
+      zabbixCardHtml = `
+        <div class="jira-ai-vpz-status-card jira-ai-vpz-status-card--${zCls}">
+          <div class="jira-ai-vpz-card-label">Зараз • Zabbix (${escapeHtml(zData.hostname)})</div>
+          <div class="jira-ai-vpz-card-value">${zIcon} ${zData.isOnline ? 'Роутер пінгується' : 'Роутер недоступний'}${escapeHtml(zDur)}</div>
+          ${metricsParts.length ? `<div class="jira-ai-vpz-card-sub">${escapeHtml(metricsParts.join(' • '))}</div>` : ''}
+          ${routerIpHtml}
+        </div>
+      `;
+    }
+
+    let rmmCardHtml = '';
+    if (siteState) {
+      const badge = renderCurrentStateBadge(siteState);
+      rmmCardHtml = `
+        <div class="jira-ai-vpz-status-card jira-ai-vpz-status-card--${badge.cls}">
+          <div class="jira-ai-vpz-card-label">Зараз • Tactical RMM</div>
+          <div class="jira-ai-vpz-card-value">${badge.icon} ${escapeHtml(badge.title)}</div>
+          <div class="jira-ai-vpz-card-sub">
+            З ${escapeHtml(formatDateTime(siteState.since))} (${escapeHtml(formatDuration(siteState.seconds))})
+          </div>
+        </div>
+      `;
+    }
+
     const pcs = Array.isArray(pcsRows) ? pcsRows : [];
     const descPcSet = new Set(ctx.pcNames);
-
-    // Окремо виділяємо ПК, знайдені у полі Description
-    if (ctx.pcNames.length > 0) {
-      const items = ctx.pcNames.map(pcName => {
-        const found = pcs.find(p => String(p.hostname || '').toLowerCase() === pcName.toLowerCase());
-        if (!found) {
-          return `
-            <div class="jira-ai-vpz-pc-row jira-ai-vpz-pc-row--highlight">
-              <div class="jira-ai-vpz-pc-main">
-                <span class="jira-ai-vpz-dot unknown"></span>
-                <strong class="jira-ai-vpz-pc-name">${escapeHtml(pcName)}</strong>
-                <span class="jira-ai-vpz-pc-meta">не знайдено в переліку ПК цього ВПЗ</span>
-              </div>
-              <a href="${escapeHtml(rmmBaseUrl + pcName + '.ukrposhta.loc')}" target="_blank" rel="noopener noreferrer" class="jira-ai-vpz-rmm-link" title="Відкрити у Tactical RMM">🖥️ RMM</a>
-            </div>
-          `;
-        }
-        const isOnline = Boolean(found.online);
-        const rel = formatRelativeTime(found.last_seen);
-        return `
-          <div class="jira-ai-vpz-pc-row jira-ai-vpz-pc-row--highlight">
-            <div class="jira-ai-vpz-pc-main">
-              <span class="jira-ai-vpz-dot ${isOnline ? 'online' : 'offline'}"></span>
-              <strong class="jira-ai-vpz-pc-name">${escapeHtml(found.hostname)}</strong>
-              <span class="jira-ai-vpz-pc-meta">${isOnline ? 'онлайн' : 'офлайн'} • ${escapeHtml(formatDateTime(found.last_seen))}${rel ? ` (${escapeHtml(rel)})` : ''}</span>
-            </div>
-            <a href="${escapeHtml(rmmBaseUrl + found.hostname + '.ukrposhta.loc')}" target="_blank" rel="noopener noreferrer" class="jira-ai-vpz-rmm-link" title="Відкрити у Tactical RMM">🖥️ RMM</a>
-          </div>
-        `;
-      }).join('');
-
-    }
 
     // Повний список ПК ВПЗ (онлайн — зверху)
     const sortedPcs = [...pcs].sort((a, b) => {
@@ -349,7 +442,11 @@
         }).join('')
       : '<div class="jira-ai-vpz-empty">Немає даних про ПК для цього ВПЗ.</div>';
 
-    const createdIcon = createdStatus.status === 'online' ? '🟢' : (createdStatus.status === 'offline' ? '🔴' : '⚪');
+    const createdIcon = createdStatus.status === 'online'
+      ? '🟢'
+      : (createdStatus.status === 'offline' ? '🔴' : (createdStatus.status === 'warning' ? '⚠️' : '⚪'));
+    const createdSource = createdStatus.source ? ` • ${createdStatus.source}` : '';
+    const titleSite = siteState?.site || zData?.hostname || `ВПЗ ${ctx.postIndex}`;
     const regionLine = regionTotal
       ? `Область (${escapeHtml(regionTotal.oblast)}): <strong>${regionTotal.off}/${regionTotal.total}</strong> офлайн (${regionTotal.off_percent}%)${regionTotal.long ? `, тривалих: <strong>${regionTotal.long}</strong>` : ''}`
       : '';
@@ -357,8 +454,8 @@
     panel.innerHTML = `
       <div class="jira-ai-vpz-header">
         <div class="jira-ai-vpz-title">
-          🌐 <strong>${escapeHtml(siteState.site)}</strong>
-          <span class="jira-ai-vpz-meta-inline">${escapeHtml(siteState.oblast)} обл.</span>
+          🌐 <strong>${escapeHtml(titleSite)}</strong>
+          ${ctx.oblast ? `<span class="jira-ai-vpz-meta-inline">${escapeHtml(ctx.oblast)} обл.</span>` : ''}
         </div>
         <div class="jira-ai-vpz-header-actions">
           <button type="button" class="jira-ai-vpz-icon-btn" data-action="refresh" title="Оновити дані">🔄</button>
@@ -366,28 +463,26 @@
         </div>
       </div>
 
-      <div class="jira-ai-vpz-status-grid">
-        <div class="jira-ai-vpz-status-card jira-ai-vpz-status-card--${badge.cls}">
-          <div class="jira-ai-vpz-card-label">Зараз</div>
-          <div class="jira-ai-vpz-card-value">${badge.icon} ${escapeHtml(badge.title)}</div>
-          <div class="jira-ai-vpz-card-sub">
-            З ${escapeHtml(formatDateTime(siteState.since))} (${escapeHtml(formatDuration(siteState.seconds))})
-          </div>
-        </div>
+      ${noticeHtml}
 
+      <div class="jira-ai-vpz-status-grid">
+        ${zabbixCardHtml}
+        ${rmmCardHtml}
         <div class="jira-ai-vpz-status-card jira-ai-vpz-status-card--${createdStatus.status}">
-          <div class="jira-ai-vpz-card-label">На момент подачі (${escapeHtml(formatDateTime(ctx.createdAt))})</div>
+          <div class="jira-ai-vpz-card-label">На момент подачі (${escapeHtml(formatDateTime(ctx.createdAt))})${escapeHtml(createdSource)}</div>
           <div class="jira-ai-vpz-card-value">${createdIcon} ${escapeHtml(createdStatus.label)}</div>
           ${createdStatus.detail ? `<div class="jira-ai-vpz-card-sub">${escapeHtml(createdStatus.detail)}</div>` : ''}
         </div>
       </div>
 
-      <div class="jira-ai-vpz-section">
-        <div class="jira-ai-vpz-section-title">Усі ПК ВПЗ (${sortedPcs.length})</div>
-        <div class="jira-ai-vpz-pc-list">
-          ${allPcsHtml}
+      ${siteState ? `
+        <div class="jira-ai-vpz-section">
+          <div class="jira-ai-vpz-section-title">Усі ПК ВПЗ (${sortedPcs.length})</div>
+          <div class="jira-ai-vpz-pc-list">
+            ${allPcsHtml}
+          </div>
         </div>
-      </div>
+      ` : ''}
 
       ${regionLine ? `<div class="jira-ai-vpz-footer">${regionLine}</div>` : ''}
     `;
@@ -425,65 +520,94 @@
       btn.disabled = true;
       btn.textContent = '⏳ Перевірка...';
     }
-    panel.innerHTML = '<div class="jira-ai-vpz-loading">⏳ Отримання даних із Tactical RMM...</div>';
+    panel.innerHTML = '<div class="jira-ai-vpz-loading">⏳ Отримання даних із Zabbix та Tactical RMM...</div>';
 
     try {
       const ctx = await getIssueContext(issueKey);
-      if (!ctx.oblast) {
-        throw new Error('У заявці не заповнено поле області (customfield_10802).');
-      }
       if (!ctx.postIndex) {
         throw new Error('Не вдалося визначити індекс ВПЗ у заявці.');
       }
 
-      const ttl = forceRefresh ? 0 : 60 * 1000;
-      const [statesData, totalData] = await Promise.all([
-        fetchRmmJson('states', { page: 'region', value: ctx.oblast }, ttl),
-        fetchRmmJson('total', { page: 'region', value: ctx.oblast }, ttl).catch(() => null)
-      ]);
-
-      const stateRows = Array.isArray(statesData?.rows) ? statesData.rows : [];
-      const siteState = stateRows.find(r => String(r.index || '').trim() === ctx.postIndex)
-        || stateRows.find(r => String(r.site || '').startsWith(ctx.postIndex));
-
-      if (!siteState) {
-        throw new Error(`ВПЗ ${ctx.postIndex} не знайдено у Tactical RMM для області «${ctx.oblast}».`);
-      }
-
-      // Розраховуємо потрібне вікно історії c_days, щоб покрити момент подачі заявки
+      // Розраховуємо потрібне вікно історії c_days / daysHistory, щоб покрити момент подачі заявки
       let cDays = 30;
+      let zDays = 7;
       if (ctx.createdAt) {
         const ageDays = Math.ceil((Date.now() - new Date(ctx.createdAt).getTime()) / 86400000);
-        if (ageDays > 30) {
-          cDays = Math.min(180, ageDays + 2);
-        }
+        if (ageDays > 30) cDays = Math.min(180, ageDays + 2);
+        if (ageDays > 7) zDays = Math.min(90, ageDays + 2);
       }
 
-      const siteParams = {
-        page: 'site',
-        value: siteState.site,
-        c_days: String(cDays),
-        c_hours: 'all'
-      };
+      const ttl = forceRefresh ? 0 : 60 * 1000;
 
-      const [pcsData, timelineData, outagesData] = await Promise.all([
-        fetchRmmJson('pcs', siteParams, forceRefresh ? 0 : 30 * 1000),
-        fetchRmmJson('timeline', siteParams, ttl).catch(() => ({ rows: [] })),
-        fetchRmmJson('outages', siteParams, ttl).catch(() => ({ rows: [] }))
-      ]);
+      const zabbixPromise = fetchZabbixVpz(ctx.postIndex, zDays);
 
-      const createdStatus = resolveStateAtCreated(
-        ctx.createdAt,
-        timelineData?.rows || [],
-        outagesData?.rows || []
-      );
+      const rmmPromise = (async () => {
+        if (!ctx.oblast) {
+          return { error: 'У заявці не заповнено поле області (customfield_10802).' };
+        }
+        const [statesData, totalData] = await Promise.all([
+          fetchRmmJson('states', { page: 'region', value: ctx.oblast }, ttl),
+          fetchRmmJson('total', { page: 'region', value: ctx.oblast }, ttl).catch(() => null)
+        ]);
+        const stateRows = Array.isArray(statesData?.rows) ? statesData.rows : [];
+        const siteState = stateRows.find(r => String(r.index || '').trim() === ctx.postIndex)
+          || stateRows.find(r => String(r.site || '').startsWith(ctx.postIndex));
+
+        if (!siteState) {
+          return {
+            error: `ВПЗ ${ctx.postIndex} не знайдено у Tactical RMM для області «${ctx.oblast}».`,
+            regionTotal: totalData?.rows?.[0] || null
+          };
+        }
+
+        const siteParams = {
+          page: 'site',
+          value: siteState.site,
+          c_days: String(cDays),
+          c_hours: 'all'
+        };
+        const [pcsData, timelineData, outagesData] = await Promise.all([
+          fetchRmmJson('pcs', siteParams, forceRefresh ? 0 : 30 * 1000),
+          fetchRmmJson('timeline', siteParams, ttl).catch(() => ({ rows: [] })),
+          fetchRmmJson('outages', siteParams, ttl).catch(() => ({ rows: [] }))
+        ]);
+
+        return {
+          siteState,
+          pcsRows: pcsData?.rows || [],
+          timelineRows: timelineData?.rows || [],
+          outageRows: outagesData?.rows || [],
+          regionTotal: totalData?.rows?.[0] || null
+        };
+      })().catch(err => ({ error: err?.message || 'Помилка Tactical RMM' }));
+
+      const [zabbixRes, rmmRes] = await Promise.all([zabbixPromise, rmmPromise]);
+
+      if (!zabbixRes?.ok && !rmmRes?.siteState) {
+        throw new Error(rmmRes?.error || zabbixRes?.error || 'Не вдалося отримати дані ні з Tactical RMM, ні з Zabbix.');
+      }
+
+      // Інформацію про наявність інтернету на момент подачі беремо із Zabbix (якщо доступний), інакше fallback на Tactical RMM
+      let createdStatus;
+      if (zabbixRes?.ok) {
+        createdStatus = resolveStateAtCreatedFromZabbix(ctx.createdAt, zabbixRes.data?.outages || []);
+      } else {
+        createdStatus = resolveStateAtCreated(
+          ctx.createdAt,
+          rmmRes?.timelineRows || [],
+          rmmRes?.outageRows || []
+        );
+        createdStatus.source = 'Tactical RMM';
+      }
 
       renderResultsPanel(panel, {
         ctx,
-        siteState,
-        pcsRows: pcsData?.rows || [],
-        regionTotal: totalData?.rows?.[0] || null,
-        createdStatus
+        siteState: rmmRes?.siteState || null,
+        pcsRows: rmmRes?.pcsRows || [],
+        regionTotal: rmmRes?.regionTotal || null,
+        createdStatus,
+        zabbixRes,
+        rmmError: rmmRes?.error || ''
       });
     } catch (err) {
       panel.innerHTML = `
