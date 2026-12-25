@@ -5,7 +5,7 @@
   'use strict';
 
   const API_BASE = 'https://api.50-tactical-rmm-a.ukrposhta.loc/ukrposhta/dashboards/public/vpz-pc-availability/data';
-  const PC_NAME_REGEX = /(?<![a-zA-Z0-9-])\b\d{2}-\d{5}-\d{6}\b(?![a-zA-Z0-9-])/g;
+  const PC_NAME_REGEX = /(?<![a-zA-Z0-9-])\b(\d{2}-\d{5}-\d{6})\.ukrposhta\.loc\b/gi;
   const WRAPPER_ID = 'jira-ai-vpz-check-wrapper';
   const BTN_ID = 'jira-ai-vpz-check-btn';
   const PANEL_ID = 'jira-ai-vpz-check-panel';
@@ -41,10 +41,23 @@
     return any ? any[1] : '';
   }
 
+  function normalizeOblastName(raw) {
+    const str = String(raw || '').trim();
+    if (!str) return '';
+    return str
+      .split(/([-\s]+)/)
+      .map(part => (/^[-\s]+$/.test(part) ? part : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase()))
+      .join('');
+  }
+
   function extractPcNames(text) {
     if (!text) return [];
     PC_NAME_REGEX.lastIndex = 0;
-    const matches = String(text).match(PC_NAME_REGEX) || [];
+    const matches = [];
+    let m;
+    while ((m = PC_NAME_REGEX.exec(String(text))) !== null) {
+      matches.push(m[1]);
+    }
     return Array.from(new Set(matches));
   }
 
@@ -155,6 +168,7 @@
       const oblastEl = document.querySelector('#customfield_10802-val');
       if (oblastEl) oblast = oblastEl.textContent.trim();
     }
+    oblast = normalizeOblastName(oblast);
 
     let postIndex = extractPostIndex(fields.customfield_10618);
     if (!postIndex && fields.reporter) {
