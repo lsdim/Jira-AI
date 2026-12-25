@@ -465,17 +465,23 @@
       ? `Область (${escapeHtml(regionTotal.oblast)}): <strong>${regionTotal.off}/${regionTotal.total}</strong> офлайн (${regionTotal.off_percent}%)${regionTotal.long ? `, тривалих: <strong>${regionTotal.long}</strong>` : ''}`
       : '';
 
+    const htmlActions = `
+        <div class="jira-ai-vpz-header-actions">
+          <button type="button" class="jira-ai-vpz-comment-btn" data-action="comment" title="Додати внутрішній коментар із результатами перевірки">💬 В коментар</button>
+          <button type="button" class="jira-ai-vpz-icon-btn" data-action="refresh" title="Оновити дані">🔄</button>
+          <button type="button" class="jira-ai-vpz-icon-btn" data-action="close" title="Закрити">×</button>
+        </div>`;
+
     panel.innerHTML = `
       <div class="jira-ai-vpz-header">
         <div class="jira-ai-vpz-title">
           🌐 <strong>${escapeHtml(titleSite)}</strong>
           ${ctx.oblast ? `<span class="jira-ai-vpz-meta-inline">${escapeHtml(ctx.oblast)} обл.</span>` : ''}
         </div>
-        <div class="jira-ai-vpz-header-actions">
-          <button type="button" class="jira-ai-vpz-icon-btn" data-action="refresh" title="Оновити дані">🔄</button>
-          <button type="button" class="jira-ai-vpz-icon-btn" data-action="close" title="Закрити">×</button>
-        </div>
+        ${htmlActions}
       </div>
+
+      <div class="jira-ai-vpz-comment-feedback" data-role="comment-feedback" hidden></div>
 
       ${noticeHtml}
 
@@ -507,6 +513,138 @@
     panel.querySelector('[data-action="refresh"]')?.addEventListener('click', () => {
       runAvailabilityCheck(true);
     });
+    panel.querySelector('[data-action="comment"]')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const feedbackEl = panel.querySelector('[data-role="comment-feedback"]');
+      const originalText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '⏳ Додавання...';
+      if (feedbackEl) {
+        feedbackEl.hidden = true;
+        feedbackEl.className = 'jira-ai-vpz-comment-feedback';
+      }
+
+      try {
+        const bodyText = buildInternalCommentText(payload);
+        await postInternalComment(ctx.issueKey, bodyText);
+        btn.textContent = '✅ Додано';
+        if (feedbackEl) {
+          feedbackEl.textContent = '✅ Внутрішній коментар успішно додано до заявки.';
+          feedbackEl.className = 'jira-ai-vpz-comment-feedback jira-ai-vpz-comment-feedback--ok';
+          feedbackEl.hidden = false;
+        }
+        setTimeout(() => {
+          btn.textContent = originalText;
+          btn.disabled = false;
+        }, 2500);
+      } catch (err) {
+        btn.textContent = originalText;
+        btn.disabled = false;
+        if (feedbackEl) {
+          feedbackEl.textContent = `⚠️ ${err?.message || 'Не вдалося додати внутрішній коментар'}`;
+          feedbackEl.className = 'jira-ai-vpz-comment-feedback jira-ai-vpz-comment-feedback--err';
+          feedbackEl.hidden = false;
+        }
+      }
+    });
+  }
+
+  function buildInternalCommentText(payload) {
+    const { ctx, siteState, pcsRows, regionTotal, createdStatus, zabbixRes } = payload;
+    const zData = zabbixRes?.ok ? zabbixRes.data : null;
+    const titleSite = siteState?.site || zData?.hostname || `ВПЗ ${ctx.postIndex}`;
+    const nowStr = formatDateTime(new Date().toISOString());
+
+    const lines = [`Перевірка доступності інтернету та ПК — ${titleSite} (${nowStr})`, ''];
+
+    if (zData) {
+      const zState = zData.isOnline ? 'роутер пінгується (онлайн)' : 'роутер недоступний (офлайн)';
+      const zDur = zData.statusDurationSec ? `, ${formatDuration(zData.statusDurationSec)}` : '';
+      const metrics = [];
+      if (zData.rttMs !== null) metrics.push(`RTT: ${zData.rttMs} мс`);
+      if (zData.lossPercent !== null) metrics.push(`втрати: ${zData.lossPercent}%`);
+      if (zData.uptimeSec) metrics.push(`uptime: ${formatDuration(zData.uptimeSec)}`);
+      if (zData.routerIp) metrics.push(`IP (${zData.routerIfName || 'IP'}): ${zData.routerIp}`);
+      lines.push(`Zabbix (${zData.hostname}): ${zState}${zDur}${metrics.length ? ' • ' + metrics.join(' • ') : ''}`);
+    } else if (zabbixRes?.skipped && zabbixRes?.reason === 'no_token') {
+      lines.push('Zabbix: перевірка не виконувалась (токен не вказано в налаштуваннях).');
+    }
+
+    if (siteState) {
+      const badge = renderCurrentStateBadge(siteState);
+      lines.push(`Tactical RMM: ${badge.title} • з ${formatDateTime(siteState.since)} (${formatDuration(siteState.seconds)})`);
+    }
+
+    const createdSrc = createdStatus.source ? `, ${createdStatus.source}` : '';
+    const createdDetail = createdStatus.detail ? ` — ${createdStatus.detail}` : '';
+    lines.push(`На момент подачі (${formatDateTime(ctx.createdAt)}${createdSrc}): ${createdStatus.label}${createdDetail}`);
+
+    const pcs = Array.isArray(pcsRows) ? pcsRows : [];
+    if (pcs.length > 0) {
+      const descPcSet = new Set(ctx.pcNames);
+      const sortedPcs = [...pcs].sort((a, b) => {
+        if (Boolean(a.online) !== Boolean(b.online)) return a.online ? -1 : 1;
+        return String(a.hostname || '').localeCompare(String(b.hostname || ''));
+      });
+      lines.push('', `Доступність ПК (${sortedPcs.length}):`);
+      for (const p of sortedPcs) {
+        const tag = descPcSet.has(p.hostname) ? ' [заявник]' : '';
+        const st = p.online ? 'онлайн' : 'офлайн';
+        lines.push(`- ${p.hostname}${tag}: ${st} (останній зв'язок: ${formatDateTime(p.last_seen)})`);
+      }
+    }
+
+    if (regionTotal) {
+      const longPart = regionTotal.long ? `, тривалих: ${regionTotal.long}` : '';
+      lines.push('', `Область (${regionTotal.oblast}): ${regionTotal.off}/${regionTotal.total} офлайн (${regionTotal.off_percent}%)${longPart}`);
+    }
+
+    return lines.join('\n');
+  }
+
+  async function postInternalComment(issueKey, bodyText) {
+    if (typeof window.createInternalJiraComment === 'function') {
+      return await window.createInternalJiraComment(issueKey, bodyText);
+    }
+
+    const sdResp = await fetch(`/rest/servicedeskapi/request/${issueKey}/comment`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Atlassian-Token': 'no-check'
+      },
+      body: JSON.stringify({
+        body: bodyText,
+        public: false
+      })
+    });
+    if (sdResp.ok) return await sdResp.json();
+
+    const jiraResp = await fetch(`/rest/api/2/issue/${issueKey}/comment`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Atlassian-Token': 'no-check'
+      },
+      body: JSON.stringify({
+        body: bodyText,
+        properties: [
+          {
+            key: 'sd.public.comment',
+            value: { internal: true }
+          }
+        ]
+      })
+    });
+    if (!jiraResp.ok) {
+      let errText = '';
+      try {
+        const errJson = await jiraResp.json();
+        errText = (errJson.errorMessages || []).join('; ') || Object.values(errJson.errors || {}).join('; ');
+      } catch (_) {}
+      throw new Error(errText || `Не вдалося створити внутрішній коментар (${jiraResp.status})`);
+    }
+    return await jiraResp.json();
   }
 
   function getOrCreatePanel() {
