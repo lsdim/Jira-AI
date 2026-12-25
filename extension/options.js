@@ -30,6 +30,7 @@ document.getElementById('save').onclick = () => {
     callPrefix: document.getElementById('callPrefix').value,
     enableTacticalRmm: document.getElementById('enableTacticalRmm').checked,
     tacticalRmmPrefix: document.getElementById('tacticalRmmPrefix').value.trim(),
+    enableVpzAvailability: document.getElementById('enableVpzAvailability').checked,
     // Нові налаштування оформлення
     enableGreeting: document.getElementById('enableGreeting').checked,
     greetingText: document.getElementById('greetingText').value,
@@ -85,6 +86,7 @@ function loadOptions() {
     callPrefix: 'callto:',
     enableTacticalRmm: true,
     tacticalRmmPrefix: 'https://50-tactical-rmm-a.ukrposhta.loc/c/',
+    enableVpzAvailability: true,
     enableGreeting: true,
     greetingText: 'Добрий день',
     enableConsultNote: true,
@@ -129,6 +131,7 @@ function loadOptions() {
     document.getElementById('callPrefix').value = items.callPrefix;
     document.getElementById('enableTacticalRmm').checked = items.enableTacticalRmm !== false;
     document.getElementById('tacticalRmmPrefix').value = items.tacticalRmmPrefix || 'https://50-tactical-rmm-a.ukrposhta.loc/c/';
+    document.getElementById('enableVpzAvailability').checked = items.enableVpzAvailability !== false;
     
     document.getElementById('enableGreeting').checked = items.enableGreeting;
     document.getElementById('greetingText').value = items.greetingText;

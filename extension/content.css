@@ -2329,3 +2329,307 @@ html[data-color-mode="dark"] .jira-ai-nf-issue-banner--arm {
   color: #ffc400;
   border-color: rgba(255, 196, 0, 0.4);
 }
+
+/* Перевірка наявності інтернету на ВПЗ (Tactical RMM API) */
+.jira-ai-vpz-wrapper {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.jira-ai-vpz-check-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.jira-ai-vpz-panel {
+  margin-top: 8px;
+  margin-bottom: 6px;
+  padding: 10px 12px;
+  max-width: 780px;
+  background: #ffffff;
+  border: 1px solid #dfe1e6;
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(9, 30, 66, 0.08);
+  font-size: 12px;
+  color: #172b4d;
+  line-height: 1.45;
+}
+
+.jira-ai-vpz-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #ebecf0;
+}
+
+.jira-ai-vpz-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.jira-ai-vpz-meta-inline {
+  font-size: 11px;
+  color: #6b778c;
+}
+
+.jira-ai-vpz-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.jira-ai-vpz-icon-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  color: #6b778c;
+  font-size: 14px;
+  line-height: 1;
+  padding: 3px 6px;
+}
+
+.jira-ai-vpz-icon-btn:hover {
+  background: #f4f5f7;
+  color: #172b4d;
+}
+
+.jira-ai-vpz-status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.jira-ai-vpz-status-card {
+  padding: 8px 10px;
+  border-radius: 5px;
+  border: 1px solid #dfe1e6;
+  background: #f4f5f7;
+}
+
+.jira-ai-vpz-status-card--online {
+  background: #e3fcef;
+  border-color: #79f2c0;
+  color: #006644;
+}
+
+.jira-ai-vpz-status-card--offline,
+.jira-ai-vpz-status-card--long {
+  background: #ffebe6;
+  border-color: #ffbdad;
+  color: #bf2600;
+}
+
+.jira-ai-vpz-status-card--unknown {
+  background: #f4f5f7;
+  border-color: #dfe1e6;
+  color: #42526e;
+}
+
+.jira-ai-vpz-card-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  opacity: 0.85;
+  margin-bottom: 2px;
+}
+
+.jira-ai-vpz-card-value {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.jira-ai-vpz-card-sub {
+  font-size: 11px;
+  margin-top: 2px;
+  opacity: 0.9;
+}
+
+.jira-ai-vpz-section {
+  margin-top: 10px;
+}
+
+.jira-ai-vpz-section-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #5e6c84;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+.jira-ai-vpz-pc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.jira-ai-vpz-pc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  border: 1px solid #ebecf0;
+  background: #fafbfc;
+}
+
+.jira-ai-vpz-pc-row--highlight {
+  background: #deebff;
+  border-color: #b3d4ff;
+}
+
+.jira-ai-vpz-pc-row--from-desc {
+  border-color: #4c9aff;
+}
+
+.jira-ai-vpz-pc-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.jira-ai-vpz-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.jira-ai-vpz-dot.online { background: #36b37e; }
+.jira-ai-vpz-dot.offline { background: #ff5630; }
+.jira-ai-vpz-dot.unknown { background: #8993a4; }
+
+.jira-ai-vpz-pc-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.jira-ai-vpz-tag {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #0052cc;
+  color: #ffffff;
+  vertical-align: middle;
+}
+
+.jira-ai-vpz-pc-meta {
+  font-size: 11px;
+  color: #5e6c84;
+}
+
+.jira-ai-vpz-rmm-link {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 3px;
+  border: 1px solid #dfe1e6;
+  background: #ffffff;
+  color: #0052cc;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.jira-ai-vpz-rmm-link:hover {
+  background: #deebff;
+  border-color: #4c9aff;
+  text-decoration: none;
+}
+
+.jira-ai-vpz-footer {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #ebecf0;
+  font-size: 11px;
+  color: #5e6c84;
+}
+
+.jira-ai-vpz-loading,
+.jira-ai-vpz-empty {
+  padding: 6px 2px;
+  color: #5e6c84;
+}
+
+.jira-ai-vpz-error {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  color: #bf2600;
+  font-weight: 500;
+}
+
+/* Темна тема */
+html[data-color-mode="dark"] .jira-ai-vpz-panel {
+  background: #22272b;
+  border-color: #38414a;
+  color: #dee4ea;
+}
+
+html[data-color-mode="dark"] .jira-ai-vpz-header,
+html[data-color-mode="dark"] .jira-ai-vpz-footer {
+  border-color: #38414a;
+}
+
+html[data-color-mode="dark"] .jira-ai-vpz-meta-inline,
+html[data-color-mode="dark"] .jira-ai-vpz-section-title,
+html[data-color-mode="dark"] .jira-ai-vpz-pc-meta,
+html[data-color-mode="dark"] .jira-ai-vpz-footer,
+html[data-color-mode="dark"] .jira-ai-vpz-loading,
+html[data-color-mode="dark"] .jira-ai-vpz-empty {
+  color: #9fadbc;
+}
+
+html[data-color-mode="dark"] .jira-ai-vpz-pc-row {
+  background: #1d2125;
+  border-color: #38414a;
+}
+
+html[data-color-mode="dark"] .jira-ai-vpz-pc-row--highlight {
+  background: rgba(12, 102, 228, 0.2);
+  border-color: rgba(87, 157, 255, 0.45);
+}
+
+html[data-color-mode="dark"] .jira-ai-vpz-status-card--online {
+  background: rgba(54, 179, 126, 0.16);
+  border-color: rgba(121, 242, 192, 0.4);
+  color: #79f2c0;
+}
+
+html[data-color-mode="dark"] .jira-ai-vpz-status-card--offline,
+html[data-color-mode="dark"] .jira-ai-vpz-status-card--long {
+  background: rgba(255, 86, 48, 0.16);
+  border-color: rgba(255, 139, 115, 0.4);
+  color: #ff8f73;
+}
+
+html[data-color-mode="dark"] .jira-ai-vpz-rmm-link {
+  background: #2c333a;
+  border-color: #454f59;
+  color: #85b8ff;
+}
+
+html[data-color-mode="dark"] .jira-ai-vpz-icon-btn:hover {
+  background: #2c333a;
+  color: #dee4ea;
+}

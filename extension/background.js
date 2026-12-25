@@ -403,4 +403,45 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     updateNewFrontCache().then(sendResponse);
     return true;
   }
+  if (msg?.action === 'fetchTacticalRmmJson') {
+    const url = String(msg.url || '');
+    const allowedPrefix = 'https://api.50-tactical-rmm-a.ukrposhta.loc/ukrposhta/dashboards/public/vpz-pc-availability/data/';
+    if (!url.startsWith(allowedPrefix)) {
+      sendResponse({ ok: false, error: 'Недозволений URL Tactical RMM API' });
+      return false;
+    }
+    const originPattern = 'https://api.50-tactical-rmm-a.ukrposhta.loc/*';
+    const doFetch = () => {
+      fetch(url, { cache: 'no-store' })
+        .then(async (resp) => {
+          if (!resp.ok) {
+            sendResponse({ ok: false, error: `HTTP ${resp.status}` });
+            return;
+          }
+          const data = await resp.json();
+          sendResponse({ ok: true, data });
+        })
+        .catch((err) => {
+          const msgText = err?.message || 'Помилка запиту до Tactical RMM API';
+          sendResponse({ ok: false, error: msgText, needsPermission: /networkerror|failed to fetch|cors/i.test(msgText) });
+        });
+    };
+
+    if (chrome.permissions?.contains) {
+      chrome.permissions.contains({ origins: [originPattern] }, (granted) => {
+        if (!granted) {
+          sendResponse({
+            ok: false,
+            needsPermission: true,
+            error: 'Не надано дозвіл на доступ до api.50-tactical-rmm-a.ukrposhta.loc. Надайте доступ у about:addons → Jira AI Helper → Дозволи.'
+          });
+          return;
+        }
+        doFetch();
+      });
+    } else {
+      doFetch();
+    }
+    return true;
+  }
 });
