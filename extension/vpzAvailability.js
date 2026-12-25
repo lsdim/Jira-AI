@@ -564,10 +564,8 @@
       if (zData.rttMs !== null) metrics.push(`RTT: ${zData.rttMs} мс`);
       if (zData.lossPercent !== null) metrics.push(`втрати: ${zData.lossPercent}%`);
       if (zData.uptimeSec) metrics.push(`uptime: ${formatDuration(zData.uptimeSec)}`);
-      if (zData.routerIp) metrics.push(`IP (${zData.routerIfName || 'IP'}): ${zData.routerIp}`);
+      if (zData.routerIp) metrics.push(`IP: ${zData.routerIp}`);
       lines.push(`Zabbix (${zData.hostname}): ${zState}${zDur}${metrics.length ? ' • ' + metrics.join(' • ') : ''}`);
-    } else if (zabbixRes?.skipped && zabbixRes?.reason === 'no_token') {
-      lines.push('Zabbix: перевірка не виконувалась (токен не вказано в налаштуваннях).');
     }
 
     if (siteState) {
@@ -593,12 +591,12 @@
         lines.push(`- ${p.hostname}${tag}: ${st} (останній зв'язок: ${formatDateTime(p.last_seen)})`);
       }
     }
-
+/*
     if (regionTotal) {
       const longPart = regionTotal.long ? `, тривалих: ${regionTotal.long}` : '';
       lines.push('', `Область (${regionTotal.oblast}): ${regionTotal.off}/${regionTotal.total} офлайн (${regionTotal.off_percent}%)${longPart}`);
     }
-
+*/
     return lines.join('\n');
   }
 
