@@ -402,7 +402,7 @@
       if (zData.uptimeSec) metricsParts.push(`Uptime: ${formatDuration(zData.uptimeSec)}`);
 
       const routerIpHtml = zData.routerIp
-        ? `<div class="jira-ai-vpz-router-ip">IP роутера (${escapeHtml(zData.routerIfName || 'IP')}): <span class="ai-ip-highlight" title="Копіювати IP">${escapeHtml(zData.routerIp)}</span></div>`
+        ? `<div class="jira-ai-vpz-router-ip">IP роутера: <span class="ai-ip-highlight" title="Копіювати IP">${escapeHtml(zData.routerIp)}</span></div>`
         : '';
 
       zabbixCardHtml = `
