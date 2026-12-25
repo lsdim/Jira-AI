@@ -294,7 +294,6 @@
     const descPcSet = new Set(ctx.pcNames);
 
     // Окремо виділяємо ПК, знайдені у полі Description
-    let descPcsHtml = '';
     if (ctx.pcNames.length > 0) {
       const items = ctx.pcNames.map(pcName => {
         const found = pcs.find(p => String(p.hostname || '').toLowerCase() === pcName.toLowerCase());
@@ -324,12 +323,6 @@
         `;
       }).join('');
 
-      descPcsHtml = `
-        <div class="jira-ai-vpz-section">
-          <div class="jira-ai-vpz-section-title">ПК з опису заявки (${ctx.pcNames.length})</div>
-          ${items}
-        </div>
-      `;
     }
 
     // Повний список ПК ВПЗ (онлайн — зверху)
@@ -347,7 +340,7 @@
             <div class="jira-ai-vpz-pc-row ${isFromDesc ? 'jira-ai-vpz-pc-row--from-desc' : ''}">
               <div class="jira-ai-vpz-pc-main">
                 <span class="jira-ai-vpz-dot ${isOnline ? 'online' : 'offline'}"></span>
-                <span class="jira-ai-vpz-pc-name">${escapeHtml(p.hostname)}${isFromDesc ? ' <span class="jira-ai-vpz-tag">з опису</span>' : ''}</span>
+                <span class="jira-ai-vpz-pc-name">${escapeHtml(p.hostname)}${isFromDesc ? ' <span class="jira-ai-vpz-tag">заявник</span>' : ''}</span>
                 <span class="jira-ai-vpz-pc-meta">${isOnline ? 'онлайн' : 'офлайн'} • ${escapeHtml(formatDateTime(p.last_seen))}${rel ? ` (${escapeHtml(rel)})` : ''}</span>
               </div>
               <a href="${escapeHtml(rmmBaseUrl + p.hostname + '.ukrposhta.loc')}" target="_blank" rel="noopener noreferrer" class="jira-ai-vpz-rmm-link" title="Відкрити у Tactical RMM">🖥️ RMM</a>
@@ -388,8 +381,6 @@
           ${createdStatus.detail ? `<div class="jira-ai-vpz-card-sub">${escapeHtml(createdStatus.detail)}</div>` : ''}
         </div>
       </div>
-
-      ${descPcsHtml}
 
       <div class="jira-ai-vpz-section">
         <div class="jira-ai-vpz-section-title">Усі ПК ВПЗ (${sortedPcs.length})</div>
